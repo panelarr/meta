@@ -832,10 +832,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * LookupExternal
-         * @description LookupExternal finds the entry for an ID at another provider, e.g.
+         * LookupExternal finds the entry for an ID at another provider, e.g.
          *      anilist 30013. When meta doesn't know the ID yet, it may ask a plugin that
          *      can look it up.
+         * @description NOT_FOUND means the plugins that can look the ID up were asked and don't
+         *      have it, or that no plugin can look it up. UNAVAILABLE, with an ErrorInfo
+         *      of reason PROVIDER_UNAVAILABLE, means one of them couldn't be asked: try
+         *      again later.
          */
         get: operations["MetaService_LookupExternal"];
         put?: never;
@@ -2125,6 +2128,18 @@ export interface components {
         "panelarr.meta.v1.LookupExternalResponse": {
             /** entry */
             entry?: components["schemas"]["panelarr.meta.v1.Entry"];
+            /**
+             * other_entries
+             * @description The other active entries that carry the same ID. It doesn't say which of
+             *      them is meant, so entry is only one of the possibilities when this isn't
+             *      empty. At most 4.
+             */
+            otherEntries?: components["schemas"]["panelarr.meta.v1.Entry"][];
+            /**
+             * more_entries
+             * @description Whether more entries carry the ID than entry and other_entries.
+             */
+            moreEntries?: boolean;
         };
         /** NetworkProfile */
         "panelarr.meta.v1.NetworkProfile": {

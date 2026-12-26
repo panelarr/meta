@@ -3,10 +3,12 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	metav1 "github.com/panelarr/meta/gen/panelarr/meta/v1"
 	"github.com/panelarr/meta/gen/panelarr/meta/v1/metav1connect"
@@ -228,33 +231,37 @@ func (m *Meta) LookupExternal(ctx context.Context, req *connect.Request[metav1.L
 	}
 	lang := m.lang(req.Msg.GetLanguage())
 	if !req.Msg.GetRefresh() {
-		if id, ok, err := m.findExternal(ctx, provider, extID); err != nil {
+		if found, ok, err := m.findExternal(ctx, provider, extID); err != nil {
 			return nil, err
 		} else if ok {
-			e, err := m.loadEntry(ctx, id, lang)
+			res, err := m.lookupResponse(ctx, found, lang)
 			if err != nil {
 				return nil, err
 			}
-			m.refreshIfStale(e)
-			return connect.NewResponse(&metav1.LookupExternalResponse{Entry: e}), nil
+			m.refreshIfStale(res.GetEntry())
+			return connect.NewResponse(res), nil
 		}
 	}
 	// Ask plugins: the provider itself first, then any plugin that can
 	// resolve other providers' IDs.
 	ref := &metadatav1.ExternalId{Provider: provider, Id: extID}
-	var lastErr error
-	// When the provider's own plugin is down, "not found" can't be told
-	// apart from "can't ask": unless another plugin resolves the ID, say so.
-	if p, ok := m.host.Get(provider); ok {
-		if err := p.Connect(ctx); err != nil {
-			lastErr = err
+	// "Not found" is only true when the plugins that could know the ID were
+	// asked. The provider of the ID answers for its own IDs.
+	var cantAsk error
+	ownerSaidNo := false
+	for _, r := range m.resolvers(ctx, provider) {
+		p := r.provider
+		if r.down != nil {
+			cantAsk = cmp.Or(cantAsk, providerUnavailable(r.down))
+			continue
 		}
-	}
-	for _, p := range m.lookupOrder(ctx, provider) {
 		rec, err := p.Get(ctx, ref)
 		if err != nil {
-			if plugin.ErrorCode(err) != plugin.CodeNotFound {
-				lastErr = err
+			switch plugin.ErrorCode(err) {
+			case plugin.CodeNotFound, plugin.CodeInvalidArgument, plugin.CodeUnimplemented:
+				ownerSaidNo = ownerSaidNo || p.ID() == provider
+			default:
+				cantAsk = cmp.Or(cantAsk, lookupFailed(p.ID(), err))
 			}
 			continue
 		}
@@ -265,61 +272,147 @@ func (m *Meta) LookupExternal(ctx context.Context, req *connect.Request[metav1.L
 		if _, err := m.writer.Apply(ctx, b); err != nil {
 			return nil, err
 		}
-		id, ok, err := m.findExternal(ctx, provider, extID)
+		found, ok, err := m.findExternal(ctx, provider, extID)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
 			// The plugin returned its own record for a foreign ID that the
-			// record doesn't list; resolve through the record instead.
-			id, ok, err = m.findExternal(ctx, rec.GetRef().GetProvider(), rec.GetRef().GetId())
+			// record doesn't list; resolve through the record instead. Who
+			// else carries the record's ID says nothing about the one asked.
+			found, ok, err = m.findExternal(ctx, rec.GetRef().GetProvider(), rec.GetRef().GetId())
 			if err != nil || !ok {
 				return nil, errors.Join(err, connect.NewError(connect.CodeNotFound, fmt.Errorf("%s:%s not found", provider, extID)))
 			}
+			found = found[:1]
 		}
-		e, err := m.loadEntry(ctx, id, lang)
+		res, err := m.lookupResponse(ctx, found, lang)
 		if err != nil {
 			return nil, err
 		}
-		return connect.NewResponse(&metav1.LookupExternalResponse{Entry: e}), nil
+		return connect.NewResponse(res), nil
 	}
-	if lastErr != nil {
-		return nil, providerUnavailable(lastErr)
+	// The caller giving up says nothing about the plugins.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if cantAsk != nil && !ownerSaidNo {
+		return nil, cantAsk
 	}
 	return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("%s:%s not found", provider, extID))
 }
 
-func (m *Meta) findExternal(ctx context.Context, provider, id string) (uuid.UUID, bool, error) {
+// findExternal returns the entries an ID points at, the one that answers for
+// it first.
+func (m *Meta) findExternal(ctx context.Context, provider, id string) ([]db.LookupExternalIDRow, bool, error) {
 	rows, err := m.st.LookupExternalID(ctx, db.LookupExternalIDParams{Provider: provider, ExternalID: id})
 	if err != nil || len(rows) == 0 {
-		return uuid.Nil, false, err
+		return nil, false, err
 	}
-	target := rows[0].EntryID
-	if to, err := m.st.GetRedirect(ctx, target); err == nil {
-		target = to
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, false, err
-	}
-	return target, true, nil
+	return rows, true, nil
 }
 
-func (m *Meta) lookupOrder(ctx context.Context, provider string) []*host.Provider {
-	var out []*host.Provider
-	if p, ok := m.host.Get(provider); ok && p.CanLookup(ctx) {
-		out = append(out, p)
-	}
-	for _, p := range m.host.List() {
-		if p.ID() == provider || !p.CanLookup(ctx) {
+// maxOtherEntries bounds the further entries a lookup lists for an ID that
+// several carry.
+const maxOtherEntries = 4
+
+// lookupResponse answers a lookup with the first of the entries found and
+// lists the other active ones. Entries merged into another count as that one.
+func (m *Meta) lookupResponse(ctx context.Context, found []db.LookupExternalIDRow, lang string) (*metav1.LookupExternalResponse, error) {
+	res := &metav1.LookupExternalResponse{}
+	seen := map[uuid.UUID]bool{}
+	for i, row := range found {
+		if i > 0 && row.State == "removed" {
 			continue
 		}
-		for _, c := range p.Info().GetCapabilities() {
-			if c == "lookup_by_external_id" {
-				out = append(out, p)
-				break
+		id := row.EntryID
+		if row.State != "active" {
+			to, err := m.st.GetRedirect(ctx, id)
+			switch {
+			case err == nil:
+				id = to
+			case !errors.Is(err, pgx.ErrNoRows):
+				return nil, err
 			}
 		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		e, err := m.loadEntry(ctx, id, lang)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case i == 0:
+			res.Entry = e
+		case e.GetState() != metadatav1.EntryState_ENTRY_STATE_ACTIVE:
+		case len(res.OtherEntries) == maxOtherEntries:
+			res.MoreEntries = true
+			return res, nil
+		default:
+			res.OtherEntries = append(res.OtherEntries, e)
+		}
+	}
+	return res, nil
+}
+
+// resolver is a plugin that may know an ID. down is why it can't be asked.
+type resolver struct {
+	provider *host.Provider
+	down     error
+}
+
+// resolvers returns the plugins that may know an ID of provider: its own
+// first, then those that resolve other sites' IDs. A plugin that can't be
+// connected to is left out only if what it reported earlier shows it
+// couldn't have known the ID.
+func (m *Meta) resolvers(ctx context.Context, provider string) []resolver {
+	candidates := m.host.List()
+	slices.SortStableFunc(candidates, func(a, b *host.Provider) int {
+		switch provider {
+		case a.ID():
+			return -1
+		case b.ID():
+			return 1
+		}
+		return 0
+	})
+	var out []resolver
+	for _, p := range candidates {
+		down := p.Connect(ctx)
+		info := p.Info()
+		if info == nil {
+			info = m.storedInfo(ctx, p.ID())
+		}
+		if info != nil && !canLookUp(info, p.ID() == provider) {
+			continue
+		}
+		out = append(out, resolver{provider: p, down: down})
 	}
 	return out
+}
+
+// storedInfo is what a plugin reported to an earlier process, or nil.
+func (m *Meta) storedInfo(ctx context.Context, provider string) *metadatav1.PluginInfo {
+	row, err := m.st.GetProvider(ctx, provider)
+	if err != nil || len(row.Info) == 0 {
+		return nil
+	}
+	info := &metadatav1.PluginInfo{}
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(row.Info, info); err != nil {
+		return nil
+	}
+	return info
+}
+
+// canLookUp reports whether a plugin looks records up on demand: by its own
+// IDs (own), or by another site's.
+func canLookUp(info *metadatav1.PluginInfo, own bool) bool {
+	lookup := slices.ContainsFunc(info.GetIngestions(), func(in *metadatav1.Ingestion) bool {
+		return in.GetKind() == plugin.KindLookup || in.GetKind() == plugin.KindScrape
+	})
+	return lookup && (own || slices.Contains(info.GetCapabilities(), "lookup_by_external_id"))
 }
 
 func (m *Meta) ListTags(ctx context.Context, req *connect.Request[metav1.ListTagsRequest]) (*connect.Response[metav1.ListTagsResponse], error) {

@@ -99,6 +99,17 @@ IDs of entries that were merged into another keep working: `GetEntry` returns th
 
 `LookupExternal` first checks the IDs meta knows. If none matches (or `refresh=true`), it asks the provider's plugin, then any plugin that can resolve other sites' IDs, stores what comes back and returns the entry.
 
+Several entries can carry the same ID, for example two editions that a provider keeps apart and that both name the same record at another site. `entry` is one of them, and `other_entries` lists the other active ones (at most 4; `more_entries` says there are still more). When `other_entries` isn't empty the ID doesn't say which work is meant, so a caller shouldn't pick by itself. Entries that were merged count as the entry they were merged into. This lists what meta has stored: an ID it had to ask a plugin for gives the entries known after storing the answer.
+
+When the ID leads to no stored entry, the error says whether it was looked for:
+
+| Answer | Meaning |
+|---|---|
+| `not_found` | The provider of the ID answered that it doesn't have it; or every plugin that can look it up did (an invalid or unsupported ID counts); or no plugin can look it up |
+| `unavailable` | A plugin that may know the ID couldn't be asked: it is down, stopped, timed out, is rate limiting (with a `google.rpc.RetryInfo` detail when it says how long) or failed. Ask again later |
+
+A plugin says which sites' IDs it resolves only as a whole (the `lookup_by_external_id` capability), not site by site, so while such a plugin is down every unknown ID of another site is `unavailable`. A plugin that meta has never reached could be one, and counts as one.
+
 ## Administration (`MetaAdminService`)
 
 | Call | REST | What |
@@ -172,4 +183,4 @@ See [search](search.md).
 
 Errors use gRPC/Connect codes; REST maps them to HTTP statuses (`invalid_argument` → 400, `unauthenticated` → 401, `not_found` → 404, `already_exists` → 409, `resource_exhausted` → 429, `unavailable` → 503).
 
-When a call fails because a provider's plugin can't be reached (`RunSync`, `RunJob` of a sync job, `LookupExternal` for that provider's IDs), the answer is `unavailable` with a `google.rpc.ErrorInfo` detail: reason `PROVIDER_UNAVAILABLE`, domain `panelarr.meta`, and the provider in `metadata.provider`. A client can tell it apart from meta itself being unreachable, which gives no answer at all. Before a sync starts, meta asks the plugin for its health (waiting up to 5 seconds), so a plugin that stopped after meta connected to it is refused this way too, and no run is recorded. `RefreshEntry` doesn't fail: it lists each provider that couldn't be asked in `failed`.
+When a call fails because a provider's plugin can't be reached (`RunSync`, `RunJob` of a sync job, `LookupExternal` when that plugin may know the ID, see [Entries](#entries)), the answer is `unavailable` with a `google.rpc.ErrorInfo` detail: reason `PROVIDER_UNAVAILABLE`, domain `panelarr.meta`, and the provider in `metadata.provider`. A client can tell it apart from meta itself being unreachable, which gives no answer at all. Before a sync starts, meta asks the plugin for its health (waiting up to 5 seconds), so a plugin that stopped after meta connected to it is refused this way too, and no run is recorded. `RefreshEntry` doesn't fail: it lists each provider that couldn't be asked in `failed`.

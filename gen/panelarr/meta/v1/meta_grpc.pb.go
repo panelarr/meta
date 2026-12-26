@@ -51,6 +51,11 @@ type MetaServiceClient interface {
 	// LookupExternal finds the entry for an ID at another provider, e.g.
 	// anilist 30013. When meta doesn't know the ID yet, it may ask a plugin that
 	// can look it up.
+	//
+	// NOT_FOUND means the plugins that can look the ID up were asked and don't
+	// have it, or that no plugin can look it up. UNAVAILABLE, with an ErrorInfo
+	// of reason PROVIDER_UNAVAILABLE, means one of them couldn't be asked: try
+	// again later.
 	LookupExternal(ctx context.Context, in *LookupExternalRequest, opts ...grpc.CallOption) (*LookupExternalResponse, error)
 	// ListTags lists the tags and genres meta knows, with entry counts, for
 	// building browse filters.
@@ -150,6 +155,11 @@ type MetaServiceServer interface {
 	// LookupExternal finds the entry for an ID at another provider, e.g.
 	// anilist 30013. When meta doesn't know the ID yet, it may ask a plugin that
 	// can look it up.
+	//
+	// NOT_FOUND means the plugins that can look the ID up were asked and don't
+	// have it, or that no plugin can look it up. UNAVAILABLE, with an ErrorInfo
+	// of reason PROVIDER_UNAVAILABLE, means one of them couldn't be asked: try
+	// again later.
 	LookupExternal(context.Context, *LookupExternalRequest) (*LookupExternalResponse, error)
 	// ListTags lists the tags and genres meta knows, with entry counts, for
 	// building browse filters.
