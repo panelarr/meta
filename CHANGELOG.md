@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.1.1](https://github.com/panelarr/meta/compare/v0.1.0...v0.1.1) (2026-12-26)
+
+
+### Features
+
+* **admin:** clear the catalogue search with × or Escape ([#7](https://github.com/panelarr/meta/issues/7)) ([17ca0c3](https://github.com/panelarr/meta/commit/17ca0c3f7659b2e400d9864e6502d4cb8940345c))
+* **duplicates:** job that merges the pairs rated above a percentage ([e0658e6](https://github.com/panelarr/meta/commit/e0658e642cdb38964abaed2d9db565d28ab8ebfd))
+* **duplicates:** job that merges the pairs rated above a percentage ([e31aa03](https://github.com/panelarr/meta/commit/e31aa030bb47b7c32234eaee97b06d30d5efd537))
+* **duplicates:** let a merge run name the number it expects ([c538da4](https://github.com/panelarr/meta/commit/c538da4a77a9f8822ff28481c876106b493a898b))
+
+
+### Bug Fixes
+
+* **deps:** close vite and otel/trace advisories and move to Go 1.27.5 ([7fdd4d8](https://github.com/panelarr/meta/commit/7fdd4d8fa9ca67bd30b1e56818e75822fe744f82))
+* **deps:** close vite and otel/trace advisories and move to Go 1.27.5 ([2ce8923](https://github.com/panelarr/meta/commit/2ce8923c0573add64688d2b76cf59001be981d4f))
+* **duplicates:** check a group inside the merge that can't be undone ([c133d6e](https://github.com/panelarr/meta/commit/c133d6e291a2063b91219a7a76bdaf9c9d46ef2d))
+* **duplicates:** go on rating past pairs the model refuses ([f21b866](https://github.com/panelarr/meta/commit/f21b8666a5efc6e9dabbf4529d122b65b1275bd5))
+* **duplicates:** go on rating past pairs the model refuses ([1c99c12](https://github.com/panelarr/meta/commit/1c99c1290e30bab8aa2644755d1d4a4105eeb63b))
+* **host:** don't use a plugin whose profile handover failed ([6e358d3](https://github.com/panelarr/meta/commit/6e358d30668dc0776d6bca2c47b6b9c7ccff52cb))
+* **host:** end what runs on a plugin when its profile handover fails ([1ea9205](https://github.com/panelarr/meta/commit/1ea9205f07869ebf4452e4ae125d37c0172818e1))
+* **host:** hand network profiles to each plugin in order ([97c607e](https://github.com/panelarr/meta/commit/97c607e052b4c010882aaf492a20528810f84acf))
+* **host:** hand network profiles to each plugin in order ([25f479d](https://github.com/panelarr/meta/commit/25f479dc1dd271e5a838ffcaec6bd90e7da67e95))
+
 ## 0.1.0 (2026-11-09)
 
 
