@@ -6,9 +6,10 @@ import (
 	"context"
 	"errors"
 	"io"
-	"slices"
 	"sync/atomic"
 	"testing"
+
+	"google.golang.org/grpc/metadata"
 
 	metadatav1 "github.com/panelarr/meta/gen/panelarr/metadata/v1"
 	"github.com/panelarr/meta/sdk/client"
@@ -119,7 +120,18 @@ func TestExpectInstanceManaged(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	// The child process has an ID of its own.
-	checkInstance(t, c, nil, instanceID(t, c))
+	id := instanceID(t, c)
+	checkInstance(t, c, nil, id)
+
+	// The expected instance replaces a value the context already carries.
+	ctx := metadata.AppendToOutgoingContext(context.Background(), plugin.ExpectInstanceHeader, "stale")
+	ctx = client.ExpectInstance(ctx, id)
+	if _, err := c.GetSettings(ctx); err != nil {
+		t.Errorf("GetSettings: %v", err)
+	}
+	if err := syncError(ctx, c); err != nil {
+		t.Errorf("Sync: %v", err)
+	}
 }
 
 func TestExpectOwnInstanceID(t *testing.T) {
@@ -132,17 +144,57 @@ func TestExpectOwnInstanceID(t *testing.T) {
 			if _, err := c.GetSettings(client.ExpectInstance(context.Background(), plugin.InstanceID)); !plugin.IsInstanceChanged(err) {
 				t.Errorf("want a refusal, got %v", err)
 			}
-			// An ID given earlier stays good after the plugin moves on.
+			// Once a new ID has been given, the older one is refused.
 			p.id.Store(new("own-2"))
-			seen := []string{"own-1", instanceID(t, c)}
-			if !slices.Equal(seen, []string{"own-1", "own-2"}) {
-				t.Fatalf("ids: %v", seen)
+			if id := instanceID(t, c); id != "own-2" {
+				t.Fatalf("instance_id %q", id)
 			}
-			for _, id := range seen {
-				if _, err := c.GetSettings(client.ExpectInstance(context.Background(), id)); err != nil {
-					t.Errorf("%s: %v", id, err)
-				}
+			if _, err := c.GetSettings(client.ExpectInstance(context.Background(), "own-2")); err != nil {
+				t.Errorf("own-2: %v", err)
+			}
+			if _, err := c.GetSettings(client.ExpectInstance(context.Background(), "own-1")); !plugin.IsInstanceChanged(err) {
+				t.Errorf("own-1: want a refusal, got %v", err)
 			}
 		})
+	}
+}
+
+// forwarder forwards to a backend through this package's client, passing on
+// the context it was called with.
+type forwarder struct {
+	*plugintest.Fake
+	backend client.Client
+}
+
+func (p forwarder) Health(ctx context.Context, _ *metadatav1.HealthRequest) (*metadatav1.HealthResponse, error) {
+	if _, err := p.backend.GetSettings(ctx); err != nil {
+		return nil, err
+	}
+	return &metadatav1.HealthResponse{Status: metadatav1.HealthStatus_HEALTH_STATUS_OK}, nil
+}
+
+func (p forwarder) GetSettings(ctx context.Context, _ *metadatav1.GetSettingsRequest) (*metadatav1.GetSettingsResponse, error) {
+	return p.backend.GetSettings(ctx)
+}
+
+func (p forwarder) Sync(ctx context.Context, _ *metadatav1.SyncRequest, _ plugin.SendFunc) error {
+	_, err := p.backend.GetSettings(ctx)
+	return err
+}
+
+func TestInProcessKeepsTheExpectedInstanceFromThePlugin(t *testing.T) {
+	// The backend's ID differs from the forwarder's.
+	backend := client.InProcess(newOwnID("backend"))
+	instanceID(t, backend)
+	c := client.InProcess(forwarder{fake(), backend})
+	ctx := client.ExpectInstance(context.Background(), instanceID(t, c))
+	if _, err := c.Health(ctx); err != nil {
+		t.Errorf("Health: %v", err)
+	}
+	if _, err := c.GetSettings(ctx); err != nil {
+		t.Errorf("GetSettings: %v", err)
+	}
+	if err := syncError(ctx, c); err != nil {
+		t.Errorf("Sync: %v", err)
 	}
 }

@@ -14,22 +14,22 @@ import (
 	metadatav1 "github.com/panelarr/meta/gen/panelarr/metadata/v1"
 )
 
-// limit bounds the IDs remembered. A plugin's ID normally never changes while
-// it runs; one that builds its ID from a backend's gets a new one now and then.
-const limit = 16
-
-// Set is the instance IDs given out in Health answers. The zero value is
-// empty and ready to use.
-type Set struct {
-	mu  sync.Mutex
-	ids []string // least recently given first
+// Tracker is the instance ID a served plugin gave in its last Health answer.
+// The zero value has given none and is ready to use.
+type Tracker struct {
+	mu    sync.Mutex
+	calls uint64 // Health calls begun
+	call  uint64 // the one id came from
+	id    string
 }
 
 // Health calls health, fills in own when the plugin set no ID of its own, and
-// remembers the ID of the answer.
-func (s *Set) Health(ctx context.Context, req *metadatav1.HealthRequest, own string,
+// makes the ID of the answer the current one, unless a call that began later
+// has answered already.
+func (t *Tracker) Health(ctx context.Context, req *metadatav1.HealthRequest, own string,
 	health func(context.Context, *metadatav1.HealthRequest) (*metadatav1.HealthResponse, error),
 ) (*metadatav1.HealthResponse, error) {
+	call := t.begin()
 	res, err := health(ctx, req)
 	if err != nil || res == nil {
 		return res, err
@@ -39,29 +39,33 @@ func (s *Set) Health(ctx context.Context, req *metadatav1.HealthRequest, own str
 		res = proto.Clone(res).(*metadatav1.HealthResponse)
 		res.InstanceId = own
 	}
-	s.add(res.GetInstanceId())
+	t.give(call, res.GetInstanceId())
 	return res, nil
 }
 
-func (s *Set) add(id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if i := slices.Index(s.ids, id); i >= 0 {
-		s.ids = slices.Delete(s.ids, i, i+1)
-	}
-	s.ids = append(s.ids, id)
-	if len(s.ids) > limit {
-		s.ids = slices.Delete(s.ids, 0, 1)
+func (t *Tracker) begin() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.calls++
+	return t.calls
+}
+
+func (t *Tracker) give(call uint64, id string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if call > t.call {
+		t.call, t.id = call, id
 	}
 }
 
 // Allows reports whether a call may run. expected is what the caller sent in
-// the header: nothing means no check.
-func (s *Set) Allows(expected []string) bool {
+// the header: nothing means no check, otherwise every value must be the
+// current ID.
+func (t *Tracker) Allows(expected []string) bool {
 	if len(expected) == 0 {
 		return true
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Contains(s.ids, expected[0])
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.id != "" && !slices.ContainsFunc(expected, func(v string) bool { return v != t.id })
 }

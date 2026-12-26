@@ -1896,14 +1896,18 @@ type HealthResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Status  HealthStatus           `protobuf:"varint,1,opt,name=status,proto3,enum=panelarr.metadata.v1.HealthStatus" json:"status,omitempty"`
 	Message string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
-	// Identifies this run of the plugin: it changes whenever the plugin starts
-	// and stays the same while it runs. A host that sees a new value sets the
-	// plugin up again (settings, network profile). It can name the value on its
-	// later calls in the "panelarr-expect-instance" header; a plugin that has
-	// not given that value in a Health answer then refuses the call with
-	// FAILED_PRECONDITION and the ErrorInfo reason INSTANCE_CHANGED, without
-	// running it. Health and GetInfo are never checked, and a call without the
-	// header isn't either. The Go SDK does all of this for its plugins.
+	// Identifies this run of the plugin: a new random value at every start, the
+	// same while it runs; 1 to 128 visible ASCII characters without spaces or
+	// commas. A host that sees a new value sets the plugin up again (settings,
+	// network profile).
+	//
+	// The host can name the value on its later calls in the
+	// "panelarr-expect-instance" header. Unless every value of that header is the
+	// instance_id of the latest Health answer, the plugin refuses the call with
+	// FAILED_PRECONDITION and the ErrorInfo reason INSTANCE_CHANGED (domain
+	// "panelarr.plugin"), without running it. Health and GetInfo are never
+	// checked, and a call without the header isn't either. The Go SDK does this
+	// for its plugins; docs/protocol.md has all the rules.
 	InstanceId    string `protobuf:"bytes,3,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

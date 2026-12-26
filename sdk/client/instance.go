@@ -17,8 +17,8 @@ import (
 type expectKey struct{}
 
 // ExpectInstance returns a context whose calls name id, the instance_id of a
-// Health answer, as the plugin instance they are meant for. A plugin that has
-// not given that ID, such as one restarted since, refuses them before doing
+// Health answer, as the plugin instance they are meant for. A plugin whose
+// current ID is another, such as one restarted since, refuses them before doing
 // anything (see [plugin.IsInstanceChanged]). Health and GetInfo never name
 // one, and an empty id names none.
 //
@@ -73,7 +73,11 @@ func expectMetadata(ctx context.Context, method string) context.Context {
 		return ctx
 	}
 	if id := expected(ctx); id != "" {
-		return metadata.AppendToOutgoingContext(ctx, plugin.ExpectInstanceHeader, id)
+		// Set, not append: a plugin refuses a call with any other value.
+		md, _ := metadata.FromOutgoingContext(ctx)
+		md = md.Copy()
+		md.Set(plugin.ExpectInstanceHeader, id)
+		return metadata.NewOutgoingContext(ctx, md)
 	}
 	return ctx
 }

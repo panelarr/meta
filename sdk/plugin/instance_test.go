@@ -191,6 +191,18 @@ func TestEveryMethodChecksTheInstance(t *testing.T) {
 				if err := call(m, plugin.InstanceID); err != nil || !slices.Equal(p.take(), []string{m}) {
 					t.Errorf("%s naming the instance from Health: %v", m, err)
 				}
+				if err := call(m, plugin.InstanceID, plugin.InstanceID); err != nil || !slices.Equal(p.take(), []string{m}) {
+					t.Errorf("%s naming the instance from Health twice: %v", m, err)
+				}
+				if unchecked {
+					continue
+				}
+				for _, sent := range [][]string{{""}, {plugin.InstanceID, "nobody"}, {"nobody", plugin.InstanceID}} {
+					assertRefused(t, m, call(m, sent...))
+					if ran := p.take(); len(ran) != 0 {
+						t.Errorf("%s with %q: plugin code ran: %v", m, sent, ran)
+					}
+				}
 			}
 		})
 	}

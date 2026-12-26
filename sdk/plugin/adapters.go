@@ -20,7 +20,7 @@ import (
 // connectServer exposes a Plugin as a Connect handler (standalone mode).
 type connectServer struct {
 	p   Plugin
-	ids instance.Set
+	ids instance.Tracker
 }
 
 var _ metadatav1connect.MetadataPluginServiceHandler = (*connectServer)(nil)
@@ -96,7 +96,7 @@ func (s *connectServer) Health(ctx context.Context, r *connect.Request[metadatav
 type grpcServer struct {
 	metadatav1.UnimplementedMetadataPluginServiceServer
 	p   Plugin
-	ids instance.Set
+	ids instance.Tracker
 }
 
 func (s *grpcServer) checkGRPC(ctx context.Context) error {

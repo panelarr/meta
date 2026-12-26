@@ -9,9 +9,9 @@ import (
 )
 
 // ExpectInstanceHeader is the request header (gRPC metadata) in which a host
-// names the instance_id it got from Health and set up. A plugin that has not
-// given that ID refuses the call; see the protocol documentation. Health and
-// GetInfo are never checked.
+// names the instance_id it got from Health and set up. A plugin refuses the
+// call unless that is the ID it gave last; see the protocol documentation.
+// Health and GetInfo are never checked.
 const ExpectInstanceHeader = "panelarr-expect-instance"
 
 // The ErrorInfo of a call refused because of [ExpectInstanceHeader].
@@ -30,7 +30,10 @@ var InstanceID = func() string {
 }()
 
 // ErrInstanceChanged says the caller named an instance this plugin isn't. The
-// SDK returns it by itself, before the plugin's code runs.
+// SDK returns it by itself, before the plugin's code runs, but learns of a new
+// ID only from Health. A plugin that forwards to a backend and notices during
+// a call that the backend restarted returns it itself, if the call has done
+// nothing.
 func ErrInstanceChanged() *Error {
 	e := Errorf(CodeFailedPrecondition, "the plugin was restarted: set it up again")
 	e.Reason = ReasonInstanceChanged
