@@ -4,10 +4,13 @@ package host_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -519,20 +522,42 @@ func TestRejectingPluginIsRetriedWithBackoff(t *testing.T) {
 }
 
 // TestHealthMessageHidesTheProxyPassword: a plugin that quotes what it was
-// sent doesn't put the password into its health message.
+// sent doesn't put the password into its health message or the error.
 func TestHealthMessageHidesTheProxyPassword(t *testing.T) {
-	c := newPicky(&plugintest.Fake{Provider: "p", UsesNetworkProfiles: true})
-	refusal := errors.New("bad proxy password made-up-secret")
-	c.refuse.Store(&refusal)
-	h := newProfileHost(&profileSource{}, map[string]client.Client{"p": c}, "p")
-	h.SetProfileSource(func(context.Context, string) (*metadatav1.NetworkProfile, error) {
-		return &metadatav1.NetworkProfile{Proxy: &metadatav1.Proxy{Password: "made-up-secret"}}, nil
-	})
-	p, _ := h.Get("p")
-	err := p.Connect(context.Background())
-	_, msg := p.Health()
-	if err == nil || strings.Contains(err.Error()+msg, "made-up-secret") {
-		t.Fatalf("Connect: %v, health %q", err, msg)
+	const user, pw = "made-up-user", `p@ss w"rd/é<`
+	proxy := func(userinfo *url.Userinfo) string {
+		return (&url.URL{Scheme: "http", User: userinfo, Host: "proxy.invalid:8888"}).String()
+	}
+	asJSON, err := json.Marshal(pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct{ quoted, secret string }{
+		"as it is":        {"bad password " + pw, pw},
+		"query encoded":   {"bad password " + url.QueryEscape(pw), url.QueryEscape(pw)},
+		"path encoded":    {"bad password " + url.PathEscape(pw), url.PathEscape(pw)},
+		"quoted":          {fmt.Sprintf("bad password %q", pw), strings.Trim(strconv.Quote(pw), `"`)},
+		"quoted as ASCII": {fmt.Sprintf("bad password %+q", pw), strings.Trim(strconv.QuoteToASCII(pw), `"`)},
+		"JSON":            {"bad password " + string(asJSON), string(asJSON[1 : len(asJSON)-1])},
+		"proxy URL":       {"cannot use " + proxy(url.UserPassword(user, pw)), user},
+		"unencoded URL":   {"cannot use http://" + user + ":" + pw + "@proxy.invalid", user},
+		"quoted URL":      {fmt.Sprintf("cannot use %q", "http://"+user+":"+pw+"@proxy.invalid"), user},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newPicky(&plugintest.Fake{Provider: "p", UsesNetworkProfiles: true})
+			refusal := errors.New(tc.quoted)
+			c.refuse.Store(&refusal)
+			h := newProfileHost(&profileSource{}, map[string]client.Client{"p": c}, "p")
+			h.SetProfileSource(func(context.Context, string) (*metadatav1.NetworkProfile, error) {
+				return &metadatav1.NetworkProfile{Proxy: &metadatav1.Proxy{Username: user, Password: pw}}, nil
+			})
+			p, _ := h.Get("p")
+			err := p.Connect(context.Background())
+			_, msg := p.Health()
+			if err == nil || strings.Contains(err.Error(), tc.secret) || strings.Contains(msg, tc.secret) || !strings.Contains(msg, "***") {
+				t.Fatalf("Connect: %v, health %q", err, msg)
+			}
+		})
 	}
 }
 
