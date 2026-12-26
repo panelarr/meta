@@ -115,7 +115,11 @@ func (p *myPlugin) SetNetworkProfile(ctx context.Context, r *metadatav1.SetNetwo
 // Everywhere else: p.net.HTTP().Do(req)
 ```
 
+Make no requests before the host's first call (at start-up, say): until then the plugin has no profile.
+
 Your own user agent is used unless the profile sets one. When a site answers with an anti-bot challenge and the profile has no solver, requests fail with an `httpx.ChallengeError` that tells the admin what to set up; return it as `unavailable`.
+
+The SDK also lets a host tell that your plugin was restarted and set it up again: see [restarts and instances](protocol.md#restarts-and-instances). There is nothing to write for it. Run one copy of a plugin per address.
 
 ## 5. Respect the provider
 

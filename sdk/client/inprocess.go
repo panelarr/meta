@@ -10,18 +10,33 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	metadatav1 "github.com/panelarr/meta/gen/panelarr/metadata/v1"
+	"github.com/panelarr/meta/sdk/internal/instance"
 	"github.com/panelarr/meta/sdk/plugin"
 )
 
 // InProcess returns a client that calls p directly, without a process or a
 // network in between. Messages are cloned on the way, as a real transport
-// would copy them. Meant for tests.
+// would copy them, and instance IDs are filled in and checked as a served
+// plugin does it. Meant for tests.
 func InProcess(p plugin.Plugin) Client {
 	return &inProcess{p: p}
 }
 
 type inProcess struct {
-	p plugin.Plugin
+	p   plugin.Plugin
+	ids instance.Set
+}
+
+// check is what the server adapters do with the expected instance header.
+func (c *inProcess) check(ctx context.Context) error {
+	var sent []string
+	if id := expected(ctx); id != "" {
+		sent = []string{id}
+	}
+	if !c.ids.Allows(sent) {
+		return plugin.ErrInstanceChanged()
+	}
+	return nil
 }
 
 func clone[T proto.Message](m T) T {
@@ -37,6 +52,9 @@ func (c *inProcess) GetInfo(ctx context.Context) (*metadatav1.PluginInfo, error)
 }
 
 func (c *inProcess) Search(ctx context.Context, req *metadatav1.SearchRequest) (*metadatav1.SearchResponse, error) {
+	if err := c.check(ctx); err != nil {
+		return nil, err
+	}
 	res, err := c.p.Search(ctx, clone(req))
 	if err != nil {
 		return nil, err
@@ -45,6 +63,9 @@ func (c *inProcess) Search(ctx context.Context, req *metadatav1.SearchRequest) (
 }
 
 func (c *inProcess) Get(ctx context.Context, ref *metadatav1.ExternalId) (*metadatav1.ProviderEntry, error) {
+	if err := c.check(ctx); err != nil {
+		return nil, err
+	}
 	res, err := c.p.Get(ctx, &metadatav1.GetRequest{Ref: clone(ref)})
 	if err != nil {
 		return nil, err
@@ -55,6 +76,12 @@ func (c *inProcess) Get(ctx context.Context, ref *metadatav1.ExternalId) (*metad
 func (c *inProcess) Sync(ctx context.Context, req *metadatav1.SyncRequest) (SyncStream, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	s := &inProcessStream{events: make(chan *metadatav1.SyncResponse, 64), cancel: cancel}
+	// As over a transport, a refusal comes out of the stream.
+	if err := c.check(ctx); err != nil {
+		s.err = err
+		close(s.events)
+		return s, nil
+	}
 	req = clone(req)
 	go func() {
 		defer close(s.events)
@@ -74,22 +101,34 @@ func (c *inProcess) Sync(ctx context.Context, req *metadatav1.SyncRequest) (Sync
 }
 
 func (c *inProcess) GetSettingsSchema(ctx context.Context) (*metadatav1.GetSettingsSchemaResponse, error) {
+	if err := c.check(ctx); err != nil {
+		return nil, err
+	}
 	return c.p.GetSettingsSchema(ctx, &metadatav1.GetSettingsSchemaRequest{})
 }
 
 func (c *inProcess) GetSettings(ctx context.Context) (*metadatav1.GetSettingsResponse, error) {
+	if err := c.check(ctx); err != nil {
+		return nil, err
+	}
 	return c.p.GetSettings(ctx, &metadatav1.GetSettingsRequest{})
 }
 
 func (c *inProcess) SetSettings(ctx context.Context, req *metadatav1.SetSettingsRequest) (*metadatav1.SetSettingsResponse, error) {
+	if err := c.check(ctx); err != nil {
+		return nil, err
+	}
 	return c.p.SetSettings(ctx, clone(req))
 }
 
 func (c *inProcess) Health(ctx context.Context) (*metadatav1.HealthResponse, error) {
-	return c.p.Health(ctx, &metadatav1.HealthRequest{})
+	return c.ids.Health(ctx, &metadatav1.HealthRequest{}, plugin.InstanceID, c.p.Health)
 }
 
 func (c *inProcess) SetNetworkProfile(ctx context.Context, p *metadatav1.NetworkProfile) error {
+	if err := c.check(ctx); err != nil {
+		return err
+	}
 	var cp *metadatav1.NetworkProfile
 	if p != nil {
 		cp = clone(p)

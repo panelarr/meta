@@ -292,6 +292,15 @@ message HealthRequest {}
 message HealthResponse {
   HealthStatus status = 1;
   string message = 2;
+  // Identifies this run of the plugin: it changes whenever the plugin starts
+  // and stays the same while it runs. A host that sees a new value sets the
+  // plugin up again (settings, network profile). It can name the value on its
+  // later calls in the "panelarr-expect-instance" header; a plugin that has
+  // not given that value in a Health answer then refuses the call with
+  // FAILED_PRECONDITION and the ErrorInfo reason INSTANCE_CHANGED, without
+  // running it. Health and GetInfo are never checked, and a call without the
+  // header isn't either. The Go SDK does all of this for its plugins.
+  string instance_id = 3;
 }
 
 enum HealthStatus {
