@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,7 +34,7 @@ import (
 // plugin wait for each other, so one that is never answered must end.
 const pushTimeout = 30 * time.Second
 
-var errPushTimeout = errors.New("network profile handover timed out")
+var errStopping = errors.New("meta is closing its plugin connections")
 
 // DialFunc connects to a provider's plugin. Tests replace it to use
 // in-process plugins.
@@ -65,11 +66,17 @@ type Host struct {
 	metrics     *metrics.Metrics
 	profiles    ProfileSource
 	pushTimeout time.Duration
-	st          *store.Store
-	log         *slog.Logger
-	dial        DialFunc
-	order       []string
-	providers   map[string]*Provider
+	// hmu guards what ends profile handovers: handovers is the context they
+	// run under, and stopped keeps it ended for good.
+	hmu          sync.Mutex
+	handovers    context.Context
+	endHandovers context.CancelFunc
+	stopped      bool
+	st           *store.Store
+	log          *slog.Logger
+	dial         DialFunc
+	order        []string
+	providers    map[string]*Provider
 }
 
 // New prepares a host for the enabled providers in cfg. Nothing connects
@@ -79,6 +86,7 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger, dial DialFunc) *H
 		dial = Dial
 	}
 	h := &Host{st: st, log: log, dial: dial, pushTimeout: pushTimeout, providers: map[string]*Provider{}}
+	h.handovers, h.endHandovers = context.WithCancel(context.Background())
 	for _, pc := range cfg.Providers {
 		if pc.Disabled {
 			continue
@@ -126,15 +134,46 @@ func (p *Provider) handOverProfile(ctx context.Context) {
 		return // it gets its profile when it connects
 	}
 	if err := p.pushProfile(ctx, c, info); err != nil {
-		p.log.Warn("hand network profile to plugin", "err", err)
+		// The plugin may be on an outdated profile: don't use it. The next
+		// connection hands it over first.
+		p.log.Warn("hand network profile to plugin, dropping the connection", "err", err)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.dropLocked(c)
+		p.setHealthLocked(context.WithoutCancel(ctx), metadatav1.HealthStatus_HEALTH_STATUS_DOWN, err.Error())
 	}
 }
 
-// Close disconnects every provider (and stops managed processes).
+// StopHandovers ends the profile handovers under way and fails later ones,
+// so that shutting down doesn't wait for a plugin that doesn't answer.
+func (h *Host) StopHandovers() {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+	h.stopped = true
+	h.endHandovers()
+}
+
+// Close disconnects every provider (and stops managed processes), ending
+// the handovers under way rather than waiting for them.
 func (h *Host) Close() {
+	h.hmu.Lock()
+	h.endHandovers()
+	h.hmu.Unlock()
 	for _, p := range h.providers {
 		p.disconnect()
 	}
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+	if !h.stopped {
+		// A later use connects anew.
+		h.handovers, h.endHandovers = context.WithCancel(context.Background())
+	}
+}
+
+func (h *Host) handoverContext() context.Context {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+	return h.handovers
 }
 
 // Get returns a provider by ID.
@@ -298,15 +337,13 @@ func (p *Provider) connect(ctx context.Context) (client.Client, error) {
 		// The connection outlives a caller that gives up, so the handover
 		// has to as well. The connection is published only after it: nothing
 		// uses the plugin before it has its profile.
-		if perr := p.pushProfile(context.WithoutCancel(ctx), c, info); errors.Is(perr, errPushTimeout) {
-			err = perr // try again later rather than use it without
-		} else if perr != nil {
-			p.log.Warn("hand network profile to plugin", "err", perr)
-		}
+		// A plugin that didn't take it is tried again later rather than
+		// used without.
+		err = p.pushProfile(context.WithoutCancel(ctx), c, info)
 	}
 	if err != nil {
 		_ = c.Close()
-		p.setHealth(ctx, metadatav1.HealthStatus_HEALTH_STATUS_DOWN, err.Error())
+		p.setHealth(context.WithoutCancel(ctx), metadatav1.HealthStatus_HEALTH_STATUS_DOWN, err.Error())
 		return nil, p.unavailable(err)
 	}
 	status := metadatav1.HealthStatus_HEALTH_STATUS_OK
@@ -363,18 +400,28 @@ func (p *Provider) pushProfile(ctx context.Context, c client.Client, info *metad
 	if p.host.profiles == nil || !declaresNetworkProfile(info) {
 		return nil
 	}
+	running := p.host.handoverContext()
+	if running.Err() != nil {
+		return errStopping
+	}
 	ctx, cancel := context.WithTimeout(ctx, p.host.pushTimeout)
 	defer cancel()
+	defer context.AfterFunc(running, cancel)()
 	np, err := p.host.profiles(ctx, p.cfg.ID)
 	if err == nil {
 		start := time.Now()
 		err = c.SetNetworkProfile(ctx, np)
 		p.host.metrics.PluginCall(p.cfg.ID, "set_network_profile", start, err)
 	}
-	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("%w: %w", errPushTimeout, err)
+	if err == nil {
+		return nil
 	}
-	return err
+	// The error becomes the provider's health message, and a plugin may
+	// quote what it was sent.
+	if pw := np.GetProxy().GetPassword(); pw != "" && strings.Contains(err.Error(), pw) {
+		err = errors.New(strings.ReplaceAll(err.Error(), pw, "***"))
+	}
+	return fmt.Errorf("hand over network profile: %w", err)
 }
 
 func declaresNetworkProfile(info *metadatav1.PluginInfo) bool {
@@ -426,6 +473,14 @@ func (p *Provider) checkHealth(ctx context.Context, timeout time.Duration) error
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.client != c {
+		// Dropped or replaced while the plugin answered: what was recorded
+		// then stands.
+		if p.client == nil {
+			return p.unavailable(errors.New(p.message))
+		}
+		return nil
+	}
 	if err != nil {
 		p.log.Warn("plugin health check failed", "err", err)
 		p.dropLocked(c)

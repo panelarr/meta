@@ -255,6 +255,9 @@ func open(ctx context.Context, c common, logOut io.Writer) (*app, error) {
 	m := metrics.New()
 	h := host.New(cfg, st, log.With("component", "host"), nil)
 	h.SetMetrics(m)
+	// A stop signal also ends profile handovers: a running sync may be
+	// waiting for one.
+	context.AfterFunc(ctx, h.StopHandovers)
 	w := catalog.NewWriter(st, catalog.Options{
 		Priority:        catalog.Priority{PerField: cfg.Merge.Priority, Fallback: cfg.ProviderOrder()},
 		DisplayLanguage: cfg.Merge.DisplayLanguage,
@@ -398,6 +401,7 @@ func serve(ctx context.Context, args []string, out io.Writer) error {
 	case <-ctx.Done():
 		log.Info("shutting down")
 	}
+	a.host.StopHandovers()
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 	defer cancel()
 	jm.Stop()
