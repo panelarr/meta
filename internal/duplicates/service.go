@@ -51,14 +51,31 @@ func (s *Service) Finder() *Finder {
 	})
 }
 
+// RunOptions are what a run of the duplicates job was asked to do.
+type RunOptions struct {
+	// Full compares every entry, not only those changed since the last run.
+	Full bool
+	// Judge lets the decision model rate pairs, at most MaxPairs of them
+	// and until MaxTokens are spent.
+	Judge     bool
+	MaxPairs  int64
+	MaxTokens int64
+}
+
 // Run is the duplicates job: compare what changed since the last
 // successful run (everything with full), then let the decision model
 // judge the best open pairs, if one is on.
-func (s *Service) Run(ctx context.Context, r *jobs.Recorder, full, judge bool) error {
+func (s *Service) Run(ctx context.Context, r *jobs.Recorder, opts RunOptions) error {
+	if opts.MaxPairs < 1 || opts.MaxPairs > 100000 {
+		return fmt.Errorf("%w: max_pairs must be 1..100000", jobs.ErrInvalidParam)
+	}
+	if opts.MaxTokens < 1 {
+		return fmt.Errorf("%w: max_tokens must be positive", jobs.ErrInvalidParam)
+	}
 	run := r.RunID()
 	f := s.Finder()
 	since := time.Time{}
-	if !full {
+	if !opts.Full {
 		var err error
 		if since, err = f.Since(ctx); err != nil {
 			return err
@@ -86,13 +103,13 @@ func (s *Service) Run(ctx context.Context, r *jobs.Recorder, full, judge bool) e
 	if err != nil {
 		return err
 	}
-	if judge && js.Enabled {
+	if opts.Judge && js.Enabled {
 		j, err := NewJudge(js.config())
 		if err != nil {
 			return err
 		}
 		jr, err := JudgeOpen(ctx, s.st.Pool, j, JudgeOptions{
-			MinScore: s.cfg.Judge.MinScore, MaxPairs: s.cfg.Judge.MaxPairs, MaxTokens: s.cfg.Judge.MaxTokens, Covers: js.Covers,
+			MinScore: s.cfg.Judge.MinScore, MaxPairs: int(opts.MaxPairs), MaxTokens: opts.MaxTokens, Covers: js.Covers,
 		}, r.Note)
 		r.Set("judged", jr.Judged)
 		r.Set("judged_cached", jr.Cached)
@@ -127,31 +144,61 @@ func (s *Service) Confirm(ctx context.Context, id int64, keep, by, note string) 
 	case "b":
 		into, from = c.EntryB, c.EntryA
 	case "":
-		var swap bool
-		if err := s.st.Pool.QueryRow(ctx, `SELECT coalesce(b.popularity_rank, 1e18) < coalesce(a.popularity_rank, 1e18)
-			FROM entries a, entries b WHERE a.id = $1 AND b.id = $2`, c.EntryA, c.EntryB).Scan(&swap); err != nil {
+		best, err := s.mostPopular(ctx, []uuid.UUID{c.EntryA, c.EntryB})
+		if err != nil {
 			return c, uuid.Nil, err
 		}
-		if swap {
+		if best == c.EntryB {
 			into, from = c.EntryB, c.EntryA
 		}
 	default:
 		return c, uuid.Nil, fmt.Errorf("%w: keep must be a or b", ErrInvalid)
 	}
-	if _, err := s.w.MergeEntries(ctx, from, into, "confirmed duplicate"); err != nil {
-		if errors.Is(err, catalog.ErrNotActive) {
-			return c, uuid.Nil, fmt.Errorf("%w: %w", ErrDecided, err)
-		}
-		return c, uuid.Nil, err
-	}
-	c, err = s.q.DecideDuplicate(ctx, db.DecideDuplicateParams{ID: id, Status: "confirmed", DecidedBy: by, Note: note})
+	decided, err := s.merge(ctx, []uuid.UUID{from}, into, "confirmed duplicate", []db.DecideDuplicateParams{{ID: id, DecidedBy: by, Note: note}})
 	if err != nil {
 		return c, uuid.Nil, err
 	}
-	if err := s.q.DropOpenDuplicatesOf(ctx, from); err != nil {
-		return c, uuid.Nil, err
+	return decided[0], into, nil
+}
+
+// mostPopular returns the entry that stays when nobody chose one: the best
+// popularity rank, then the lowest ID.
+func (s *Service) mostPopular(ctx context.Context, ids []uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := s.st.Pool.QueryRow(ctx, `SELECT id FROM entries WHERE id = ANY($1)
+		ORDER BY popularity_rank NULLS LAST, id LIMIT 1`, ids).Scan(&id)
+	return id, err
+}
+
+// merge makes the entries from part of into and confirms the pairs that
+// said so, all in one transaction. Other open pairs of the entries merged
+// away are moot and go.
+func (s *Service) merge(ctx context.Context, from []uuid.UUID, into uuid.UUID, reason string, pairs []db.DecideDuplicateParams) ([]db.DuplicateCandidate, error) {
+	var decided []db.DuplicateCandidate
+	_, err := s.w.MergeGroup(ctx, from, into, reason, func(q *db.Queries) error {
+		decided = make([]db.DuplicateCandidate, 0, len(pairs))
+		for _, p := range pairs {
+			p.Status = "confirmed"
+			c, err := q.DecideDuplicate(ctx, p)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrDecided // meanwhile, by someone else
+			}
+			if err != nil {
+				return err
+			}
+			decided = append(decided, c)
+		}
+		for _, id := range from {
+			if err := q.DropOpenDuplicatesOf(ctx, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, catalog.ErrNotActive) {
+		return nil, fmt.Errorf("%w: %w", ErrDecided, err)
 	}
-	return c, into, nil
+	return decided, err
 }
 
 // Dismiss records that the pair are different works; it never comes back.

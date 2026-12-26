@@ -1,6 +1,6 @@
 # Duplicates
 
-meta links a provider record to an entry when they share an ID, and never joins two active records of the **same** provider: that provider says they are different works. Providers do list some works twice, though, and works without IDs in common can't be linked automatically. The **duplicates** job finds entries that are probably the same work but aren't linked, and keeps them for a curator under **Duplicates** in the admin. Nothing is merged without a curator.
+meta links a provider record to an entry when they share an ID, and never joins two active records of the **same** provider: that provider says they are different works. Providers do list some works twice, though, and works without IDs in common can't be linked automatically. The **duplicates** job finds entries that are probably the same work but aren't linked, and keeps them for a curator under **Duplicates** in the admin. Nothing is merged until a curator confirms a pair or starts the job that [merges rated pairs](#merging-rated-pairs).
 
 ## Finding pairs
 
@@ -41,7 +41,36 @@ After each run, a decision model can rate the best open pairs (score at least `d
 
 It is **off by default**: nothing is sent anywhere until it is turned on, in the configuration (`duplicates.judge`) or under **Duplicates → Decision model** in the admin (with **Test**, which asks about a made-up pair). Each pair sent includes both entries' titles, people, type, status, year, original language and a short description; with `covers`, also their cover images (OpenAI and Clef). The key is stored encrypted and never shown again.
 
-Limits per run: `max_pairs` (200) and `max_tokens` (500,000 input tokens). Requests back off on 429, 503 and 529. A verdict is cached by the pair's content and the model, so an unchanged pair is never sent twice; when either entry changes, the pair is rated again.
+Limits per run: `max_pairs` (200) and `max_tokens` (500,000 input tokens). They come from the configuration, and a run started by hand can set its own with the job's params of the same names, for example to rate a backlog of 5,000 pairs in one run (raise both). Pairs are rated one after the other; a run has no time limit and can be cancelled, and what was rated stays. Requests back off on 429, 503 and 529. A verdict is cached by the pair's content and the model, so an unchanged pair is never sent twice; when either entry changes, the pair is rated again.
+
+## Merging rated pairs
+
+The **merge_duplicates** job merges every open pair the decision model rated as the same work with at least a chosen percentage, instead of one by one. It never runs on a schedule. **A merge can't be undone**, so a run is a dry run unless told otherwise.
+
+| Param | Default | What |
+|---|---|---|
+| `min_same` | `95` | Lowest rating to merge, in whole percent (50 to 100) |
+| `dry_run` | `true` | Only count what would be merged; change nothing |
+
+A pair qualifies when the model chose "same work", rated it at `min_same` or more, and neither entry has changed since. Qualifying pairs that share an entry form a group, which becomes one entry: the most popular one stays. The whole group stays open for a person when, for **any** two of its entries, even two that no pair connects:
+
+- a curator dismissed them as different works (also when one of the two has been merged into an entry of the group since);
+- they have a rating that doesn't qualify: too low, not "same work", or about an earlier version of an entry;
+- they are related, or report different IDs at another site (the rules of [finding pairs](#finding-pairs), `duplicates.skip_same_provider` included);
+
+or when the group has more than 5 entries.
+
+Each group is checked again right before it is merged, and merged completely or not at all. A group that fails is noted and the job goes on. Cancelling stops between groups; the next run continues with what is still open. The job and the duplicates job never run at the same time. Merged pairs are listed as confirmed, decided by `automatic (merge_duplicates)`, with the rating in the note.
+
+| Count | What |
+|---|---|
+| `pairs`, `groups` | Qualifying pairs, and the groups they form |
+| `merged_groups`, `merged` | Groups that became one entry, and entries merged into another (in a dry run: that would be) |
+| `skipped_changed` | Pairs rated high enough whose entries have changed since; the duplicates job rates them again |
+| `skipped_dismissed`, `skipped_rated_lower`, `skipped_related`, `skipped_conflicting_ids`, `skipped_same_provider`, `skipped_too_large` | Groups left for a person, by the first reason found; the run's notes name the first 100 |
+| `failed` | Groups that could not be merged |
+
+A real run right after a dry run gives the same counts, unless entries or pairs changed in between or a group fails. Clients that keep their own copies of entries should refresh them after a bulk merge, because the IDs of merged entries now redirect to the entry that stayed.
 
 ## Settings
 

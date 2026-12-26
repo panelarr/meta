@@ -23,6 +23,7 @@ const (
 	jobSearchRebuild  = "search-rebuild"
 	jobSearchIndexer  = "search-indexer"
 	jobDuplicates     = duplicates.JobID
+	jobMergeRated     = duplicates.MergeJobID
 )
 
 // newJobs registers every background job: a sync job per provider and
@@ -120,12 +121,13 @@ func (a *app) newJobs() *jobs.Manager {
 		r.Message("applied %d changes", n)
 		return nil
 	})
+	judge := a.cfg.Duplicates.Judge
 	m.Add(jobs.Def{
 		ID:   jobDuplicates,
 		Name: "Find duplicates",
 		Description: "Compares the entries that changed since the last run with likely partners (equal title keys, " +
 			"similar titles, IDs at other sites in common) and keeps the pairs worth a look for a curator, under Duplicates. " +
-			"With a decision model on, it also rates the best pairs. Nothing is merged without a curator.",
+			"With a decision model on, it also rates the best pairs. It merges nothing.",
 		Group: "Catalogue",
 		Schedule: jobs.Schedule{
 			Cron: a.cfg.Duplicates.Schedule, Enabled: a.cfg.Duplicates.Schedule != "", Source: "duplicates.schedule",
@@ -133,10 +135,35 @@ func (a *app) newJobs() *jobs.Manager {
 		Params: []jobs.Param{
 			{Name: "full", Type: jobs.ParamBool, Default: "false", Description: "Compare every entry, not only those changed since the last run"},
 			{Name: "judge", Type: jobs.ParamBool, Default: "true", Description: "Let the decision model rate the best pairs, when one is on"},
+			{Name: "max_pairs", Type: jobs.ParamInt, Default: fmt.Sprint(judge.MaxPairs), Description: "Most pairs the decision model rates in this run"},
+			{Name: "max_tokens", Type: jobs.ParamInt, Default: fmt.Sprint(judge.MaxTokens), Description: "Input tokens after which the decision model stops rating in this run"},
 		},
 		Cancellable: true,
+		Exclusive:   jobDuplicates,
 	}, func(ctx context.Context, r *jobs.Recorder) error {
-		return a.dups.Run(ctx, r, jobs.Bool(r.Params(), "full"), jobs.Bool(r.Params(), "judge"))
+		return a.dups.Run(ctx, r, duplicates.RunOptions{
+			Full: jobs.Bool(r.Params(), "full"), Judge: jobs.Bool(r.Params(), "judge"),
+			MaxPairs:  jobs.Int(r.Params(), "max_pairs", int64(judge.MaxPairs)),
+			MaxTokens: jobs.Int(r.Params(), "max_tokens", judge.MaxTokens),
+		})
+	})
+	m.Add(jobs.Def{
+		ID:   jobMergeRated,
+		Name: "Merge rated duplicates",
+		Description: "Merges the open pairs the decision model rated as the same work with at least the chosen percentage. " +
+			"Anything that speaks against a pair, or against a pair it is connected to, leaves them for a person. " +
+			"A merge can't be undone: a dry run, the default, only counts what would be merged.",
+		Group: "Catalogue",
+		Params: []jobs.Param{
+			{Name: "min_same", Type: jobs.ParamInt, Default: "95", Description: "Lowest rating to merge, in percent (50 to 100)"},
+			{Name: "dry_run", Type: jobs.ParamBool, Default: "true", Description: "Only count what would be merged; change nothing"},
+		},
+		Cancellable: true,
+		Exclusive:   jobDuplicates,
+	}, func(ctx context.Context, r *jobs.Recorder) error {
+		return a.dups.RunMerge(ctx, r, duplicates.MergeOptions{
+			MinSame: jobs.Int(r.Params(), "min_same", 95), DryRun: jobs.Bool(r.Params(), "dry_run"),
+		})
 	})
 	return m
 }

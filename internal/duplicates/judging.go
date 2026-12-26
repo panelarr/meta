@@ -95,7 +95,7 @@ func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptio
 			return rep, err
 		}
 		if rep.Tokens >= opts.MaxTokens {
-			rep.Stopped = "the token limit of the run (judge.max_tokens) was reached"
+			rep.Stopped = "the token limit of the run (max_tokens) was reached"
 			return rep, nil
 		}
 		a, err := LoadSide(ctx, pool, hc, c.a, opts.Covers)

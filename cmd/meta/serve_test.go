@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -274,6 +275,28 @@ providers:
 	}
 	if sum := waitJob("/v1/admin/job-runs/" + dups.Run.ID); sum["status"] != "JOB_RUN_STATUS_SUCCEEDED" {
 		t.Fatalf("duplicates: %v", sum)
+	}
+	// Without params, merging rated duplicates is a dry run.
+	for i, params := range []map[string]string{{}, {"min_same": "49"}} {
+		// The run before may hold the lock a moment after it is recorded.
+		for {
+			code := c.do("POST", "/v1/admin/jobs/merge_duplicates:run", map[string]any{"params": params}, &dups)
+			if code == http.StatusOK {
+				break
+			}
+			if code != http.StatusConflict || time.Now().After(deadline) {
+				t.Fatalf("run merge_duplicates: %d", code)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		sum := waitJob("/v1/admin/job-runs/" + dups.Run.ID)
+		msg, _ := sum["message"].(string)
+		if ok := strings.Contains(msg, "dry run") && strings.Contains(msg, "95% or more"); i == 0 && !ok {
+			t.Fatalf("merge_duplicates: %v", sum)
+		}
+		if i == 1 && (sum["status"] != "JOB_RUN_STATUS_FAILED" || !strings.Contains(msg, "min_same")) {
+			t.Fatalf("merge_duplicates below 50%%: %v", sum)
+		}
 	}
 	if code := c.do("GET", "/v1/admin/duplicates", nil, nil); code != http.StatusOK {
 		t.Fatalf("list duplicates: %d", code)
