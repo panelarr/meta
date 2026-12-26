@@ -1486,8 +1486,14 @@ func (x *LookupExternalRequest) GetLanguage() string {
 }
 
 type LookupExternalResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Entry         *Entry                 `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Entry *Entry                 `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
+	// The other active entries that carry the same ID. It doesn't say which of
+	// them is meant, so entry is only one of the possibilities when this isn't
+	// empty. At most 4.
+	OtherEntries []*Entry `protobuf:"bytes,2,rep,name=other_entries,json=otherEntries,proto3" json:"other_entries,omitempty"`
+	// Whether more entries carry the ID than entry and other_entries.
+	MoreEntries   bool `protobuf:"varint,3,opt,name=more_entries,json=moreEntries,proto3" json:"more_entries,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1527,6 +1533,20 @@ func (x *LookupExternalResponse) GetEntry() *Entry {
 		return x.Entry
 	}
 	return nil
+}
+
+func (x *LookupExternalResponse) GetOtherEntries() []*Entry {
+	if x != nil {
+		return x.OtherEntries
+	}
+	return nil
+}
+
+func (x *LookupExternalResponse) GetMoreEntries() bool {
+	if x != nil {
+		return x.MoreEntries
+	}
+	return false
 }
 
 type ListTagsRequest struct {
@@ -1952,9 +1972,11 @@ const file_panelarr_meta_v1_meta_proto_rawDesc = "" +
 	"\vexternal_id\x18\x02 \x01(\tR\n" +
 	"externalId\x12\x18\n" +
 	"\arefresh\x18\x03 \x01(\bR\arefresh\x12\x1a\n" +
-	"\blanguage\x18\x04 \x01(\tR\blanguage\"G\n" +
+	"\blanguage\x18\x04 \x01(\tR\blanguage\"\xa8\x01\n" +
 	"\x16LookupExternalResponse\x12-\n" +
-	"\x05entry\x18\x01 \x01(\v2\x17.panelarr.meta.v1.EntryR\x05entry\"\xb9\x01\n" +
+	"\x05entry\x18\x01 \x01(\v2\x17.panelarr.meta.v1.EntryR\x05entry\x12<\n" +
+	"\rother_entries\x18\x02 \x03(\v2\x17.panelarr.meta.v1.EntryR\fotherEntries\x12!\n" +
+	"\fmore_entries\x18\x03 \x01(\bR\vmoreEntries\"\xb9\x01\n" +
 	"\x0fListTagsRequest\x12\x1f\n" +
 	"\vgenres_only\x18\x01 \x01(\bR\n" +
 	"genresOnly\x12\x16\n" +
@@ -2104,26 +2126,27 @@ var file_panelarr_meta_v1_meta_proto_depIdxs = []int32{
 	8,  // 46: panelarr.meta.v1.SearchResponse.facets:type_name -> panelarr.meta.v1.Facet
 	2,  // 47: panelarr.meta.v1.GetEntryResponse.entry:type_name -> panelarr.meta.v1.Entry
 	2,  // 48: panelarr.meta.v1.LookupExternalResponse.entry:type_name -> panelarr.meta.v1.Entry
-	19, // 49: panelarr.meta.v1.ListLanguagesResponse.original:type_name -> panelarr.meta.v1.LanguageCount
-	19, // 50: panelarr.meta.v1.ListLanguagesResponse.titles:type_name -> panelarr.meta.v1.LanguageCount
-	44, // 51: panelarr.meta.v1.ListTagsResponse.tags:type_name -> panelarr.metadata.v1.Tag
-	6,  // 52: panelarr.meta.v1.MetaService.Browse:input_type -> panelarr.meta.v1.BrowseRequest
-	10, // 53: panelarr.meta.v1.MetaService.Search:input_type -> panelarr.meta.v1.SearchRequest
-	13, // 54: panelarr.meta.v1.MetaService.GetEntry:input_type -> panelarr.meta.v1.GetEntryRequest
-	15, // 55: panelarr.meta.v1.MetaService.LookupExternal:input_type -> panelarr.meta.v1.LookupExternalRequest
-	17, // 56: panelarr.meta.v1.MetaService.ListTags:input_type -> panelarr.meta.v1.ListTagsRequest
-	18, // 57: panelarr.meta.v1.MetaService.ListLanguages:input_type -> panelarr.meta.v1.ListLanguagesRequest
-	7,  // 58: panelarr.meta.v1.MetaService.Browse:output_type -> panelarr.meta.v1.BrowseResponse
-	12, // 59: panelarr.meta.v1.MetaService.Search:output_type -> panelarr.meta.v1.SearchResponse
-	14, // 60: panelarr.meta.v1.MetaService.GetEntry:output_type -> panelarr.meta.v1.GetEntryResponse
-	16, // 61: panelarr.meta.v1.MetaService.LookupExternal:output_type -> panelarr.meta.v1.LookupExternalResponse
-	21, // 62: panelarr.meta.v1.MetaService.ListTags:output_type -> panelarr.meta.v1.ListTagsResponse
-	20, // 63: panelarr.meta.v1.MetaService.ListLanguages:output_type -> panelarr.meta.v1.ListLanguagesResponse
-	58, // [58:64] is the sub-list for method output_type
-	52, // [52:58] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	2,  // 49: panelarr.meta.v1.LookupExternalResponse.other_entries:type_name -> panelarr.meta.v1.Entry
+	19, // 50: panelarr.meta.v1.ListLanguagesResponse.original:type_name -> panelarr.meta.v1.LanguageCount
+	19, // 51: panelarr.meta.v1.ListLanguagesResponse.titles:type_name -> panelarr.meta.v1.LanguageCount
+	44, // 52: panelarr.meta.v1.ListTagsResponse.tags:type_name -> panelarr.metadata.v1.Tag
+	6,  // 53: panelarr.meta.v1.MetaService.Browse:input_type -> panelarr.meta.v1.BrowseRequest
+	10, // 54: panelarr.meta.v1.MetaService.Search:input_type -> panelarr.meta.v1.SearchRequest
+	13, // 55: panelarr.meta.v1.MetaService.GetEntry:input_type -> panelarr.meta.v1.GetEntryRequest
+	15, // 56: panelarr.meta.v1.MetaService.LookupExternal:input_type -> panelarr.meta.v1.LookupExternalRequest
+	17, // 57: panelarr.meta.v1.MetaService.ListTags:input_type -> panelarr.meta.v1.ListTagsRequest
+	18, // 58: panelarr.meta.v1.MetaService.ListLanguages:input_type -> panelarr.meta.v1.ListLanguagesRequest
+	7,  // 59: panelarr.meta.v1.MetaService.Browse:output_type -> panelarr.meta.v1.BrowseResponse
+	12, // 60: panelarr.meta.v1.MetaService.Search:output_type -> panelarr.meta.v1.SearchResponse
+	14, // 61: panelarr.meta.v1.MetaService.GetEntry:output_type -> panelarr.meta.v1.GetEntryResponse
+	16, // 62: panelarr.meta.v1.MetaService.LookupExternal:output_type -> panelarr.meta.v1.LookupExternalResponse
+	21, // 63: panelarr.meta.v1.MetaService.ListTags:output_type -> panelarr.meta.v1.ListTagsResponse
+	20, // 64: panelarr.meta.v1.MetaService.ListLanguages:output_type -> panelarr.meta.v1.ListLanguagesResponse
+	59, // [59:65] is the sub-list for method output_type
+	53, // [53:59] is the sub-list for method input_type
+	53, // [53:53] is the sub-list for extension type_name
+	53, // [53:53] is the sub-list for extension extendee
+	0,  // [0:53] is the sub-list for field type_name
 }
 
 func init() { file_panelarr_meta_v1_meta_proto_init() }
