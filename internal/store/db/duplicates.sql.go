@@ -199,6 +199,22 @@ func (q *Queries) ListDuplicateCandidates(ctx context.Context, arg ListDuplicate
 	return items, nil
 }
 
+const lockDuplicatesOf = `-- name: LockDuplicatesOf :exec
+SELECT c.id FROM duplicate_candidates c
+WHERE c.status <> 'confirmed'
+  AND (c.entry_a = ANY(ARRAY(SELECT unnest($1::uuid[]) UNION SELECT r.from_id FROM entry_redirects r WHERE r.to_id = ANY($1::uuid[])))
+    OR c.entry_b = ANY(ARRAY(SELECT unnest($1::uuid[]) UNION SELECT r.from_id FROM entry_redirects r WHERE r.to_id = ANY($1::uuid[]))))
+ORDER BY c.id
+FOR UPDATE NOWAIT
+`
+
+// Every undecided or dismissed pair of the entries, and of entries merged
+// into them before.
+func (q *Queries) LockDuplicatesOf(ctx context.Context, ids []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockDuplicatesOf, ids)
+	return err
+}
+
 const putJudgeSettings = `-- name: PutJudgeSettings :exec
 INSERT INTO judge_settings (id, enabled, kind, url, model, api_key_sealed, covers, updated_at)
 VALUES (1, $1, $2, $3, $4, $5, $6, now())

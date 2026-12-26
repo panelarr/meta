@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -247,35 +248,45 @@ func (s *Service) ratedGroups(ctx context.Context, minSame int64, rep *MergeRepo
 	return groups, nil
 }
 
+// errSkipped ends a merge that something speaks against.
+var errSkipped = errors.New("left for a person")
+
 // mergeGroup merges one group, unless something speaks against it; then it
-// says why.
+// says why. The check is part of the merge's transaction, on locked rows: a
+// sync or a decision that comes first counts, one that comes later waits.
 func (s *Service) mergeGroup(ctx context.Context, g *group, opts MergeOptions) (skip string, err error) {
-	if skip, err = s.checkGroup(ctx, g, opts.MinSame); err != nil || skip != "" || opts.DryRun {
-		return skip, err
+	if opts.DryRun || len(g.entries) > MaxGroup {
+		return s.checkGroup(ctx, s.st.Pool, g, opts.MinSame)
 	}
-	into, err := s.mostPopular(ctx, g.entries)
-	if err != nil {
-		return "", err
-	}
-	from := slices.DeleteFunc(slices.Clone(g.entries), func(id uuid.UUID) bool { return id == into })
 	decisions := make([]db.DecideDuplicateParams, 0, len(g.pairs))
 	for _, p := range g.pairs {
 		decisions = append(decisions, db.DecideDuplicateParams{ID: p.id, DecidedBy: DecidedAutomatically,
 			Note: fmt.Sprintf("rated %s%% the same work (merging from %d%%)", percent(p.verdict.Same), opts.MinSame)})
 	}
-	// Cancelling waits for the group: it is one short transaction.
-	_, err = s.merge(context.WithoutCancel(ctx), from, into, "rated duplicate", decisions)
+	_, _, err = s.merge(ctx, g.entries, func(ctx context.Context, tx db.DBTX, ids []uuid.UUID) (uuid.UUID, error) {
+		var err error
+		if skip, err = s.checkGroup(ctx, tx, g, opts.MinSame); err != nil {
+			return uuid.Nil, err
+		}
+		if skip != "" {
+			return uuid.Nil, errSkipped
+		}
+		return s.mostPopular(ctx, tx, ids)
+	}, "rated duplicate", decisions)
+	if errors.Is(err, errSkipped) {
+		return skip, nil
+	}
 	return "", err
 }
 
 // checkGroup looks at a group as it is now and returns why it can't be
 // merged without a person, or "". Every two of its entries count, not only
 // the pairs that connect them.
-func (s *Service) checkGroup(ctx context.Context, g *group, minSame int64) (string, error) {
+func (s *Service) checkGroup(ctx context.Context, tx db.DBTX, g *group, minSame int64) (string, error) {
 	if len(g.entries) > MaxGroup {
 		return SkipTooLarge, nil
 	}
-	feats, err := LoadFeatures(ctx, s.st.Pool, g.entries)
+	feats, err := LoadFeatures(ctx, tx, g.entries)
 	if err != nil {
 		return "", err
 	}
@@ -295,7 +306,7 @@ func (s *Service) checkGroup(ctx context.Context, g *group, minSame int64) (stri
 
 	// Pairs among the entries. A dismissal still counts when one of its
 	// entries has been merged into a member since.
-	rows, err := s.st.Pool.Query(ctx, `
+	rows, err := tx.Query(ctx, `
 		WITH ids AS (
 			SELECT id, id AS now FROM unnest($1::uuid[]) AS id
 			UNION ALL

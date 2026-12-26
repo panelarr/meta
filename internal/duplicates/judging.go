@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -42,6 +43,10 @@ func (o *JudgeOptions) defaults() {
 	}
 }
 
+// maxFailures in a row mean that the API is down or the key is wrong, and
+// each further pair would only cost the time of its retries.
+const maxFailures = 5
+
 // JudgeReport is what a judging round did.
 type JudgeReport struct {
 	Judged int64
@@ -54,8 +59,10 @@ type JudgeReport struct {
 
 // JudgeOpen asks j about the best open pairs that have no verdict yet. An
 // unchanged pair already judged by the same judge and model reuses that
-// verdict instead of a new request.
-func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptions, note func(level, msg, ref string)) (JudgeReport, error) {
+// verdict instead of a new request. The round stops when the judge fails
+// maxFailures times in a row; what was judged stays, and the next round goes
+// on with the rest. progress and note may be nil.
+func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptions, progress func(done, total int64, rep JudgeReport), note func(level, msg, ref string)) (JudgeReport, error) {
 	opts.defaults()
 	var rep JudgeReport
 	rows, err := pool.Query(ctx, `SELECT id, entry_a, entry_b, pair_hash FROM duplicate_candidates
@@ -78,10 +85,17 @@ func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptio
 		return rep, err
 	}
 	hc := &http.Client{Timeout: 15 * time.Second}
-	for _, c := range list {
+	report := func(done int) {
+		if progress != nil {
+			progress(int64(done), int64(len(list)), rep)
+		}
+	}
+	failures := 0 // in a row
+	for i, c := range list {
 		if err := ctx.Err(); err != nil {
 			return rep, err
 		}
+		report(i)
 		var cached []byte
 		err := pool.QueryRow(ctx, `SELECT verdict FROM duplicate_verdicts WHERE pair_hash = $1 AND judge = $2`, c.hash, j.Key()).Scan(&cached)
 		switch {
@@ -115,13 +129,14 @@ func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptio
 			if note != nil {
 				note("warning", err.Error(), c.a.String()+" "+c.b.String())
 			}
-			// Several failures in a row: the API is down or the key wrong.
-			if rep.Failed >= 5 && rep.Judged == 0 {
-				rep.Stopped = "the decision model failed five times: " + err.Error()
+			if failures++; failures >= maxFailures {
+				rep.Stopped = fmt.Sprintf("the decision model failed %d times in a row: %s", failures, err)
+				report(i + 1)
 				return rep, nil
 			}
 			continue
 		}
+		failures = 0
 		rep.Judged++
 		rep.Tokens += v.Tokens
 		raw, err := json.Marshal(v)
@@ -136,6 +151,7 @@ func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptio
 			return rep, err
 		}
 	}
+	report(len(list))
 	return rep, nil
 }
 

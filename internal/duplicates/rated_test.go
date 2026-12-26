@@ -518,7 +518,7 @@ func TestMergeRatedScale(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	jr, err := duplicates.JudgeOpen(ctx, s.st.Pool, j, duplicates.JudgeOptions{MaxPairs: n, MaxTokens: 1 << 40}, nil)
+	jr, err := duplicates.JudgeOpen(ctx, s.st.Pool, j, duplicates.JudgeOptions{MaxPairs: n, MaxTokens: 1 << 40}, nil, nil)
 	if err != nil || jr.Judged != int64(n) || len(*asked) != n {
 		t.Fatalf("rated %+v (%d requests): %v", jr, len(*asked), err)
 	}

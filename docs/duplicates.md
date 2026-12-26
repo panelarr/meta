@@ -41,7 +41,7 @@ After each run, a decision model can rate the best open pairs (score at least `d
 
 It is **off by default**: nothing is sent anywhere until it is turned on, in the configuration (`duplicates.judge`) or under **Duplicates → Decision model** in the admin (with **Test**, which asks about a made-up pair). Each pair sent includes both entries' titles, people, type, status, year, original language and a short description; with `covers`, also their cover images (OpenAI and Clef). The key is stored encrypted and never shown again.
 
-Limits per run: `max_pairs` (200) and `max_tokens` (500,000 input tokens). They come from the configuration, and a run started by hand can set its own with the job's params of the same names, for example to rate a backlog of 5,000 pairs in one run (raise both). Pairs are rated one after the other; a run has no time limit and can be cancelled, and what was rated stays. Requests back off on 429, 503 and 529. A verdict is cached by the pair's content and the model, so an unchanged pair is never sent twice; when either entry changes, the pair is rated again.
+Limits per run: `max_pairs` (200) and `max_tokens` (500,000 input tokens). They come from the configuration, and a run started by hand can set its own with the job's params of the same names, for example to rate a backlog of 5,000 pairs in one run (raise both). Pairs are rated one after the other; a run has no time limit and can be cancelled, and what was rated stays. Requests back off on 429, 503 and 529. When the model fails five times in a row, the run stops rating and says why; the next run goes on with the pairs that have no verdict yet. The run shows how many pairs are done. A verdict is cached by the pair's content and the model, so an unchanged pair is never sent twice; when either entry changes, the pair is rated again.
 
 ## Merging rated pairs
 
@@ -60,7 +60,7 @@ A pair qualifies when the model chose "same work", rated it at `min_same` or mor
 
 or when the group has more than 5 entries.
 
-Each group is checked again right before it is merged, and merged completely or not at all. A group that fails is noted and the job goes on. Cancelling stops between groups; the next run continues with what is still open. The job and the duplicates job never run at the same time. Merged pairs are listed as confirmed, decided by `automatic (merge_duplicates)`, with the rating in the note.
+Each group is checked again as part of its merge, with its entries, their provider records and their pairs locked, and merged completely or not at all. So a sync that changes an entry, or a person who dismisses a pair, at the same moment either comes first and counts, or waits for the merge and sees its result (dismissing then answers that the pair was already decided). While something else is writing one of the entries, the merge waits without holding anything, for up to 30 seconds; then the group fails. A group that fails is noted and the job goes on. Cancelling stops between groups; the next run continues with what is still open. The job and the duplicates job never run at the same time. Merged pairs are listed as confirmed, decided by `automatic (merge_duplicates)`, with the rating in the note.
 
 | Count | What |
 |---|---|

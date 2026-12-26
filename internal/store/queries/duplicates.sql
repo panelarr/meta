@@ -42,6 +42,16 @@ SET status = 'open', decided_at = NULL, decided_by = '', note = '', updated_at =
 WHERE id = @id AND status = 'dismissed'
 RETURNING *;
 
+-- name: LockDuplicatesOf :exec
+-- Every undecided or dismissed pair of the entries, and of entries merged
+-- into them before.
+SELECT c.id FROM duplicate_candidates c
+WHERE c.status <> 'confirmed'
+  AND (c.entry_a = ANY(ARRAY(SELECT unnest(@ids::uuid[]) UNION SELECT r.from_id FROM entry_redirects r WHERE r.to_id = ANY(@ids::uuid[])))
+    OR c.entry_b = ANY(ARRAY(SELECT unnest(@ids::uuid[]) UNION SELECT r.from_id FROM entry_redirects r WHERE r.to_id = ANY(@ids::uuid[]))))
+ORDER BY c.id
+FOR UPDATE NOWAIT;
+
 -- name: DropOpenDuplicatesOf :exec
 -- Pairs of an entry that just got merged away are moot.
 DELETE FROM duplicate_candidates

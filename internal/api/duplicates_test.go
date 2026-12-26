@@ -160,7 +160,7 @@ func TestDecisionJudgeSettings(t *testing.T) {
 
 	// The job rates the open pair with the stored key.
 	addDuplicate(t, f)
-	rep, err := duplicates.JudgeOpen(ctx, f.st.Pool, mustJudge(t, f), duplicates.JudgeOptions{}, nil)
+	rep, err := duplicates.JudgeOpen(ctx, f.st.Pool, mustJudge(t, f), duplicates.JudgeOptions{}, nil, nil)
 	if err != nil || rep.Judged != 1 {
 		t.Fatalf("judge: %+v %v", rep, err)
 	}

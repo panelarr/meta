@@ -12,6 +12,7 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -32,6 +33,9 @@ type Options struct {
 	// changes in search_outbox, in the same transaction, for an external
 	// search engine to pick up. SetSearchOutbox changes it later.
 	SearchOutbox bool
+	// MergeWait is how long a merge waits for other writers of the same
+	// entries. Default 30 seconds.
+	MergeWait time.Duration
 }
 
 // Writer stores provider records and keeps the merged entries up to date.
@@ -54,6 +58,9 @@ type Writer struct {
 
 // NewWriter returns a Writer.
 func NewWriter(st *store.Store, opts Options) *Writer {
+	if opts.MergeWait <= 0 {
+		opts.MergeWait = 30 * time.Second
+	}
 	w := &Writer{st: st, opts: opts, known: map[string]uuid.UUID{}}
 	w.outbox.Store(opts.SearchOutbox)
 	return w

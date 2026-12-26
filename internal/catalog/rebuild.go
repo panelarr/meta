@@ -50,7 +50,7 @@ func (t *tx) flushDirty(ctx context.Context) error {
 	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
 	t.dirty = map[uuid.UUID]bool{}
 
-	entries, err := t.q.GetEntries(ctx, ids)
+	entries, err := t.q.GetEntriesForWrite(ctx, ids)
 	if err != nil {
 		return err
 	}
