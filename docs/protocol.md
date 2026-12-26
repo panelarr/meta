@@ -73,6 +73,28 @@ The profile can carry a proxy password, so remote plugins should be reached over
 
 `GetSettingsSchema` returns a JSON Schema (draft 2020-12). meta stores the values an admin enters and sends them with `SetSettings` after it starts or connects to the plugin, and whenever they change. `SetSettings` validates them, applies defaults and returns what is in effect. The SDK's `sdk/settings` package does the validation.
 
+## Restarts and instances
+
+A plugin keeps the settings and the network profile it was sent in memory, unless it stores them itself. A host can tell that a plugin was restarted and set it up again:
+
+1. `HealthResponse.instance_id` identifies the run of the plugin. It changes whenever the plugin starts and stays the same while it runs.
+2. The host names it on its calls in the request header (gRPC metadata) `panelarr-expect-instance`. It takes the ID from `Health`, sends the settings, then the network profile, then its normal calls, all naming that ID.
+3. A plugin that has not given that ID in a `Health` answer refuses the call before doing anything, with `failed_precondition` and a `google.rpc.ErrorInfo` whose reason is `INSTANCE_CHANGED` (domain `panelarr.plugin`).
+4. The host then sets the plugin up again and can repeat the call: the refused one did nothing.
+
+A plugin must follow these rules:
+
+- Check the header on every method, unary and streaming, except `Health` and `GetInfo`, which are never checked.
+- A call without the header is not checked.
+- Compare with the IDs this run has given in `Health` answers. A plugin whose ID changes while it runs, for example because it is built from a backend's ID, keeps accepting the recent ones; a small, bounded number is enough.
+
+The Go SDK does all of this: it adds a random `instance_id` per process (a plugin that sets its own keeps it) and checks the header before the plugin's code runs. In a host, `client.ExpectInstance(ctx, id)` names the instance and `plugin.IsInstanceChanged(err)` recognises the refusal. meta itself does not send the header yet.
+
+Two limits:
+
+- **Several copies of one plugin behind one address are not supported.** Each has its own ID and its own settings and profile.
+- **A plugin that takes network profiles makes no requests before its first call from the host**, so nothing leaves it before it has been set up.
+
 ## Sync streams
 
 `Sync(SyncRequest{kind, cursor, force})` returns a stream of events:
@@ -109,11 +131,11 @@ Errors carry a gRPC/Connect status code. The SDK's `plugin.Error` adds a retry h
 | `unimplemented` | The plugin doesn't support the call |
 | `resource_exhausted` | The provider rate-limited the plugin; retry after the hint |
 | `unavailable` | The provider can't be reached right now |
-| `failed_precondition` | The plugin isn't configured yet |
+| `failed_precondition` | The plugin isn't configured yet, or the call names another [instance](#restarts-and-instances) (reason `INSTANCE_CHANGED`) |
 
 ## Checking a plugin
 
-`sdk/conformance` runs a plugin through `GetInfo`, the settings calls, `Health`, a full `Sync`, and `Get`/`Search` where declared, and reports every rule it breaks. Use it from your plugin's tests:
+`sdk/conformance` runs a plugin through `GetInfo`, the settings calls, `Health`, a full `Sync`, and `Get`/`Search` where declared, and reports every rule it breaks. For a plugin that gives an `instance_id` it also checks that calls naming another instance are refused. Use it from your plugin's tests:
 
 ```go
 conformance.Run(t, client.InProcess(myPlugin), conformance.Options{})

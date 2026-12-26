@@ -2,7 +2,8 @@
 
 // Package conformance checks that a metadata plugin follows the
 // panelarr.metadata.v1 protocol: a valid GetInfo, a usable settings schema,
-// and a well-formed Sync stream. Run it from a plugin's own tests with
+// a stable instance_id with calls for another instance refused, and a
+// well-formed Sync stream. Run it from a plugin's own tests with
 // [Run], or against any client with [Check].
 package conformance
 
@@ -110,11 +111,7 @@ func Check(ctx context.Context, c client.Client, opts Options) (*Report, error) 
 
 	checkNetworkProfile(ctx, rep, c, info)
 
-	if h, err := c.Health(ctx); err != nil {
-		rep.problem("Health: %v", err)
-	} else if h.GetStatus() == metadatav1.HealthStatus_HEALTH_STATUS_UNSPECIFIED {
-		rep.problem("Health: status is unspecified")
-	}
+	instanceID := checkHealth(ctx, rep, c)
 
 	var first *metadatav1.ExternalId
 	if !opts.SkipSync {
@@ -131,6 +128,9 @@ func Check(ctx context.Context, c client.Client, opts Options) (*Report, error) 
 			req := opts.SyncRequest
 			if req == nil {
 				req = &metadatav1.SyncRequest{Kind: kind}
+			}
+			if instanceID != "" {
+				checkSyncRefused(ctx, rep, c, req)
 			}
 			first, err = checkSync(ctx, rep, c, info, req)
 			if err != nil {
@@ -152,6 +152,51 @@ func Check(ctx context.Context, c client.Client, opts Options) (*Report, error) 
 		}
 	}
 	return rep, nil
+}
+
+// unknownInstance is an instance_id no plugin gives.
+const unknownInstance = "conformance-unknown-instance"
+
+// checkHealth checks Health and, for a plugin that gives an instance_id, how
+// it treats calls that name one. It returns the ID.
+func checkHealth(ctx context.Context, rep *Report, c client.Client) string {
+	h, err := c.Health(ctx)
+	if err != nil {
+		rep.problem("Health: %v", err)
+		return ""
+	}
+	if h.GetStatus() == metadatav1.HealthStatus_HEALTH_STATUS_UNSPECIFIED {
+		rep.problem("Health: status is unspecified")
+	}
+	id := h.GetInstanceId()
+	if id == "" {
+		rep.warn("Health: no instance_id; hosts can't tell when the plugin restarted")
+		return ""
+	}
+	if again, err := c.Health(ctx); err == nil && again.GetInstanceId() != id {
+		rep.problem("Health: instance_id changed from %q to %q while the plugin ran", id, again.GetInstanceId())
+	}
+	if _, err := c.GetSettings(client.ExpectInstance(ctx, id)); err != nil {
+		rep.problem("GetSettings naming the instance_id from Health: %v", err)
+	}
+	if _, err := c.GetSettings(client.ExpectInstance(ctx, unknownInstance)); !plugin.IsInstanceChanged(err) {
+		rep.problem("GetSettings naming an unknown instance must be refused with failed_precondition and reason %s, got %v", plugin.ReasonInstanceChanged, err)
+	}
+	return id
+}
+
+// checkSyncRefused checks that streams are refused too.
+func checkSyncRefused(ctx context.Context, rep *Report, c client.Client, req *metadatav1.SyncRequest) {
+	ctx, cancel := context.WithCancel(client.ExpectInstance(ctx, unknownInstance))
+	defer cancel()
+	stream, err := c.Sync(ctx, req)
+	if err == nil {
+		defer func() { _ = stream.Close() }()
+		_, err = stream.Recv()
+	}
+	if !plugin.IsInstanceChanged(err) {
+		rep.problem("Sync naming an unknown instance must be refused with failed_precondition and reason %s, got %v", plugin.ReasonInstanceChanged, err)
+	}
 }
 
 func declares(info *metadatav1.PluginInfo, kind string) bool {

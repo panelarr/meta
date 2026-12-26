@@ -1893,9 +1893,18 @@ func (*HealthRequest) Descriptor() ([]byte, []int) {
 }
 
 type HealthResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        HealthStatus           `protobuf:"varint,1,opt,name=status,proto3,enum=panelarr.metadata.v1.HealthStatus" json:"status,omitempty"`
-	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Status  HealthStatus           `protobuf:"varint,1,opt,name=status,proto3,enum=panelarr.metadata.v1.HealthStatus" json:"status,omitempty"`
+	Message string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// Identifies this run of the plugin: it changes whenever the plugin starts
+	// and stays the same while it runs. A host that sees a new value sets the
+	// plugin up again (settings, network profile). It can name the value on its
+	// later calls in the "panelarr-expect-instance" header; a plugin that has
+	// not given that value in a Health answer then refuses the call with
+	// FAILED_PRECONDITION and the ErrorInfo reason INSTANCE_CHANGED, without
+	// running it. Health and GetInfo are never checked, and a call without the
+	// header isn't either. The Go SDK does all of this for its plugins.
+	InstanceId    string `protobuf:"bytes,3,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1940,6 +1949,13 @@ func (x *HealthResponse) GetStatus() HealthStatus {
 func (x *HealthResponse) GetMessage() string {
 	if x != nil {
 		return x.Message
+	}
+	return ""
+}
+
+func (x *HealthResponse) GetInstanceId() string {
+	if x != nil {
+		return x.InstanceId
 	}
 	return ""
 }
@@ -2639,10 +2655,12 @@ const file_panelarr_metadata_v1_plugin_proto_rawDesc = "" +
 	"\bsettings\x18\x01 \x01(\v2\x17.google.protobuf.StructR\bsettings\"J\n" +
 	"\x13SetSettingsResponse\x123\n" +
 	"\bsettings\x18\x01 \x01(\v2\x17.google.protobuf.StructR\bsettings\"\x0f\n" +
-	"\rHealthRequest\"f\n" +
+	"\rHealthRequest\"\x87\x01\n" +
 	"\x0eHealthResponse\x12:\n" +
 	"\x06status\x18\x01 \x01(\x0e2\".panelarr.metadata.v1.HealthStatusR\x06status\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"Z\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1f\n" +
+	"\vinstance_id\x18\x03 \x01(\tR\n" +
+	"instanceId\"Z\n" +
 	"\x18SetNetworkProfileRequest\x12>\n" +
 	"\aprofile\x18\x01 \x01(\v2$.panelarr.metadata.v1.NetworkProfileR\aprofile\"\x1b\n" +
 	"\x19SetNetworkProfileResponse\"\x94\x04\n" +

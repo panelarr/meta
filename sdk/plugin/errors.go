@@ -37,6 +37,9 @@ type Error struct {
 	// RetryAfter tells the caller when to try again, e.g. after the
 	// provider rate-limited the plugin. Zero means no hint.
 	RetryAfter time.Duration
+	// Reason, when set, tells apart errors that share a code. It travels as
+	// the reason of a google.rpc.ErrorInfo with the domain [ErrorDomain].
+	Reason string
 }
 
 func (e *Error) Error() string {
@@ -112,6 +115,11 @@ func ToConnectError(err error) error {
 			ce.AddDetail(d)
 		}
 	}
+	if pe.Reason != "" {
+		if d, derr := connect.NewErrorDetail(&errdetails.ErrorInfo{Reason: pe.Reason, Domain: ErrorDomain}); derr == nil {
+			ce.AddDetail(d)
+		}
+	}
 	return ce
 }
 
@@ -124,6 +132,11 @@ func ToGRPCError(err error) error {
 	st := status.New(codes.Code(pe.Code), pe.Message)
 	if pe.RetryAfter > 0 {
 		if withDetails, derr := st.WithDetails(&errdetails.RetryInfo{RetryDelay: durationpb.New(pe.RetryAfter)}); derr == nil {
+			st = withDetails
+		}
+	}
+	if pe.Reason != "" {
+		if withDetails, derr := st.WithDetails(&errdetails.ErrorInfo{Reason: pe.Reason, Domain: ErrorDomain}); derr == nil {
 			st = withDetails
 		}
 	}
@@ -146,9 +159,7 @@ func FromConnectError(err error) error {
 		if derr != nil {
 			continue
 		}
-		if ri, ok := v.(*errdetails.RetryInfo); ok {
-			pe.RetryAfter = ri.GetRetryDelay().AsDuration()
-		}
+		pe.addDetail(v)
 	}
 	return pe
 }
@@ -164,9 +175,19 @@ func FromGRPCError(err error) error {
 	}
 	pe := &Error{Code: Code(st.Code()), Message: st.Message()}
 	for _, d := range st.Details() {
-		if ri, ok := d.(*errdetails.RetryInfo); ok {
-			pe.RetryAfter = ri.GetRetryDelay().AsDuration()
-		}
+		pe.addDetail(d)
 	}
 	return pe
+}
+
+// addDetail reads what an *Error carries from a status detail.
+func (e *Error) addDetail(d any) {
+	switch d := d.(type) {
+	case *errdetails.RetryInfo:
+		e.RetryAfter = d.GetRetryDelay().AsDuration()
+	case *errdetails.ErrorInfo:
+		if d.GetDomain() == ErrorDomain {
+			e.Reason = d.GetReason()
+		}
+	}
 }

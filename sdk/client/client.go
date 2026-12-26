@@ -82,6 +82,7 @@ func Remote(baseURL string, opts RemoteOptions) Client {
 	copts := []connect.ClientOption{
 		connect.WithReadMaxBytes(plugin.MaxMessageSize),
 		connect.WithSendMaxBytes(plugin.MaxMessageSize),
+		connect.WithInterceptors(expectConnect{}),
 	}
 	if opts.APIKey != "" {
 		copts = append(copts, connect.WithInterceptors(bearer(opts.APIKey)))
@@ -213,10 +214,14 @@ func Managed(path string, opts ManagedOptions) (Client, error) {
 		Cmd:              cmd,
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
 		Logger:           logger,
-		GRPCDialOptions: []grpc.DialOption{grpc.WithDefaultCallOptions(
-			grpc.MaxCallRecvMsgSize(plugin.MaxMessageSize),
-			grpc.MaxCallSendMsgSize(plugin.MaxMessageSize),
-		)},
+		GRPCDialOptions: []grpc.DialOption{
+			grpc.WithDefaultCallOptions(
+				grpc.MaxCallRecvMsgSize(plugin.MaxMessageSize),
+				grpc.MaxCallSendMsgSize(plugin.MaxMessageSize),
+			),
+			grpc.WithChainUnaryInterceptor(expectUnary),
+			grpc.WithChainStreamInterceptor(expectStream),
+		},
 	})
 	rpc, err := pc.Client()
 	if err != nil {
