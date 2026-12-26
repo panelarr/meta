@@ -56,7 +56,7 @@ A plugin can list services the host offers that it can use, e.g. `network_profil
 
 ### Network profiles (`network_profile`)
 
-A plugin that declares `network_profile` receives a **network profile** with `SetNetworkProfile`: when the host connects to it, and again whenever the admin changes the profile in effect for that provider (see meta's [integrations](integrations.md)). An unset profile means a direct connection with the plugin's own defaults.
+A plugin that declares `network_profile` receives a **network profile** with `SetNetworkProfile`: when the host connects to it, and again whenever the admin changes the profile in effect for that provider (see meta's [integrations](integrations.md)). An unset profile means a direct connection with the plugin's own defaults. meta sends one plugin one profile at a time, the newest last, and waits at most 30 seconds for the answer; a new connection that doesn't answer in time is treated as down and retried.
 
 | Field | What the plugin must do |
 |---|---|
