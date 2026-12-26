@@ -157,13 +157,17 @@ func (a *app) newJobs() *jobs.Manager {
 		Params: []jobs.Param{
 			{Name: "min_same", Type: jobs.ParamInt, Default: "95", Description: "Lowest rating to merge, in percent (50 to 100)"},
 			{Name: "dry_run", Type: jobs.ParamBool, Default: "true", Description: "Only count what would be merged; change nothing"},
+			{Name: "expect_merged", Type: jobs.ParamInt, Description: "Merge nothing unless exactly this many entries would be merged, as the dry run counted (merged)"},
 		},
 		Cancellable: true,
 		Exclusive:   jobDuplicates,
 	}, func(ctx context.Context, r *jobs.Recorder) error {
-		return a.dups.RunMerge(ctx, r, duplicates.MergeOptions{
-			MinSame: jobs.Int(r.Params(), "min_same", 95), DryRun: jobs.Bool(r.Params(), "dry_run"),
-		})
+		opts := duplicates.MergeOptions{MinSame: jobs.Int(r.Params(), "min_same", 95), DryRun: jobs.Bool(r.Params(), "dry_run")}
+		if _, ok := r.Params()["expect_merged"]; ok {
+			n := jobs.Int(r.Params(), "expect_merged", -1)
+			opts.ExpectMerged = &n
+		}
+		return a.dups.RunMerge(ctx, r, opts)
 	})
 	return m
 }

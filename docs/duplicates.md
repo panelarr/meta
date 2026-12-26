@@ -51,6 +51,7 @@ The **merge_duplicates** job merges every open pair the decision model rated as 
 |---|---|---|
 | `min_same` | `95` | Lowest rating to merge, in whole percent (50 to 100) |
 | `dry_run` | `true` | Only count what would be merged; change nothing |
+| `expect_merged` | none | The `merged` count of the dry run you agreed to. When a real run would merge another number of entries, it merges nothing and fails with both numbers. A dry run ignores it |
 
 A pair qualifies when the model chose "same work", rated it at `min_same` or more, and neither entry has changed since. Qualifying pairs that share an entry form a group, which becomes one entry: the most popular one stays. The whole group stays open for a person when, for **any** two of its entries, even two that no pair connects:
 

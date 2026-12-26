@@ -62,7 +62,15 @@ type MergeOptions struct {
 	MinSame int64
 	// DryRun only counts.
 	DryRun bool
+	// ExpectMerged, when set, is the number of entries a person agreed to
+	// merge (MergeReport.Merged of a dry run): when a real run would merge
+	// another number, it merges nothing. A dry run ignores it.
+	ExpectMerged *int64
 }
+
+// ErrUnexpected is returned when a run would merge another number of
+// entries than expected.
+var ErrUnexpected = errors.New("nothing merged")
 
 // MergeReport is what MergeRated did, or would do in a dry run.
 type MergeReport struct {
@@ -144,13 +152,22 @@ func (s *Service) MergeRated(ctx context.Context, opts MergeOptions, progress fu
 	if err != nil {
 		return rep, err
 	}
+	var left map[*group]string
+	if opts.ExpectMerged != nil && !opts.DryRun {
+		if left, err = s.expect(ctx, groups, opts); err != nil {
+			return rep, err
+		}
+	}
 	skipNotes := 0
 	for i, g := range groups {
 		if err := ctx.Err(); err != nil {
 			return rep, err
 		}
 		ref := joinIDs(g.entries)
-		skip, err := s.mergeGroup(ctx, g, opts)
+		skip, err := left[g], error(nil)
+		if skip == "" {
+			skip, err = s.mergeGroup(ctx, g, opts)
+		}
 		switch {
 		case err != nil && ctx.Err() != nil:
 			return rep, ctx.Err()
@@ -177,6 +194,31 @@ func (s *Service) MergeRated(ctx context.Context, opts MergeOptions, progress fu
 		}
 	}
 	return rep, nil
+}
+
+// expect checks every group as a dry run does, before anything is merged,
+// and fails unless that makes opts.ExpectMerged entries. It returns why the
+// groups it didn't count are left to a person; the run leaves them too, so
+// it never merges one that wasn't part of the number.
+func (s *Service) expect(ctx context.Context, groups []*group, opts MergeOptions) (map[*group]string, error) {
+	left := map[*group]string{}
+	var merged int64
+	for _, g := range groups {
+		skip, err := s.checkGroup(ctx, s.st.Pool, g, opts.MinSame)
+		if err != nil {
+			return nil, err
+		}
+		if skip != "" {
+			left[g] = skip
+			continue
+		}
+		merged += int64(len(g.entries) - 1)
+	}
+	if merged != *opts.ExpectMerged {
+		return nil, fmt.Errorf("%w: this run would merge %d entries, but %d were expected (expect_merged); the pairs have changed, so check again with a dry run",
+			ErrUnexpected, merged, *opts.ExpectMerged)
+	}
+	return left, nil
 }
 
 // ratedGroups finds the qualifying pairs and groups them.

@@ -360,6 +360,52 @@ func TestMergeRatedDryRun(t *testing.T) {
 	}
 }
 
+// A real run told what the dry run counted merges that or nothing.
+func TestMergeRatedExpectMerged(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := newShelf(t, 8, config.Duplicates{}, nil)
+	s.same("1", "2", 0.99)
+	s.same("2", "3", 0.99)
+	s.same("4", "5", 0.99)
+	s.same("6", "7", 0.99)
+	s.same("7", "8", 0.99)
+	s.pair("6", "8", "dismissed", "", 0)
+	n := s.merge(95, true).Merged
+	if n != 3 {
+		t.Fatalf("dry run: %d", n)
+	}
+	before := s.snapshot()
+	run := func(expect int64, dry bool, progress func(done, total int64, rep duplicates.MergeReport)) (duplicates.MergeReport, error) {
+		return s.svc.MergeRated(ctx, duplicates.MergeOptions{MinSame: 95, DryRun: dry, ExpectMerged: &expect}, progress, nil)
+	}
+	for _, other := range []int64{n - 1, n + 1, 0} {
+		rep, err := run(other, false, nil)
+		if !errors.Is(err, duplicates.ErrUnexpected) || !strings.Contains(err.Error(), "would merge 3 entries") ||
+			!strings.Contains(err.Error(), fmt.Sprintf("but %d were expected", other)) || !strings.Contains(err.Error(), "check again") {
+			t.Fatalf("expecting %d: %v", other, err)
+		}
+		want(t, rep, duplicates.MergeReport{Pairs: 5, Groups: 3})
+	}
+	if rep, err := run(99, true, nil); err != nil || rep.Merged != n {
+		t.Fatalf("a dry run ignores it: %+v %v", rep, err)
+	}
+	if s.snapshot() != before {
+		t.Fatal("something was written")
+	}
+	// 6-7-8 wasn't part of the number, so it stays even when it could be
+	// merged by the time its turn comes.
+	rep, err := run(n, false, func(done, _ int64, _ duplicates.MergeReport) {
+		if done == 1 {
+			s.exec(`UPDATE duplicate_candidates SET status = 'open' WHERE status = 'dismissed'`)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, rep, duplicates.MergeReport{Pairs: 5, Groups: 3, MergedGroups: 2, Merged: 3, Skipped: map[string]int64{duplicates.SkipDismissed: 1}})
+}
+
 func TestMergeRatedCancelAndContinue(t *testing.T) {
 	t.Parallel()
 	s := newShelf(t, 6, config.Duplicates{}, nil)

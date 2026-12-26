@@ -277,7 +277,7 @@ providers:
 		t.Fatalf("duplicates: %v", sum)
 	}
 	// Without params, merging rated duplicates is a dry run.
-	for i, params := range []map[string]string{{}, {"min_same": "49"}} {
+	for i, params := range []map[string]string{{}, {"min_same": "49"}, {"dry_run": "false", "expect_merged": "7"}} {
 		// The run before may hold the lock a moment after it is recorded.
 		for {
 			code := c.do("POST", "/v1/admin/jobs/merge_duplicates:run", map[string]any{"params": params}, &dups)
@@ -296,6 +296,9 @@ providers:
 		}
 		if i == 1 && (sum["status"] != "JOB_RUN_STATUS_FAILED" || !strings.Contains(msg, "min_same")) {
 			t.Fatalf("merge_duplicates below 50%%: %v", sum)
+		}
+		if i == 2 && (sum["status"] != "JOB_RUN_STATUS_FAILED" || !strings.Contains(msg, "would merge 0 entries, but 7 were expected")) {
+			t.Fatalf("merge_duplicates with another number expected: %v", sum)
 		}
 	}
 	if code := c.do("GET", "/v1/admin/duplicates", nil, nil); code != http.StatusOK {
