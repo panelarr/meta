@@ -72,7 +72,8 @@ type Querier interface {
 	// Entries that any of the given (provider, id) pairs point at.
 	FindEntriesByExternalIDs(ctx context.Context, arg FindEntriesByExternalIDsParams) ([]FindEntriesByExternalIDsRow, error)
 	// Entries carrying any of the given IDs. The caller matches exact
-	// (provider, id) pairs; the two arrays only narrow the index scan.
+	// (provider, id) pairs; the two arrays only narrow the index scan. The
+	// lock keeps an entry from being merged away while a record joins it.
 	FindEntriesForRefs(ctx context.Context, arg FindEntriesForRefsParams) ([]FindEntriesForRefsRow, error)
 	FindNameOnlyCompany(ctx context.Context, nameKey string) (uuid.UUID, error)
 	FindNameOnlyPerson(ctx context.Context, nameKey string) (uuid.UUID, error)
@@ -95,6 +96,9 @@ type Querier interface {
 	// Set-based variants used by the catalog writer, so a batch of records
 	// costs a handful of round trips instead of several per record.
 	GetEntries(ctx context.Context, ids []uuid.UUID) ([]Entry, error)
+	// GetEntries for a rebuild: locked, so an entry isn't merged into another
+	// one between reading and writing it.
+	GetEntriesForWrite(ctx context.Context, ids []uuid.UUID) ([]Entry, error)
 	GetEntry(ctx context.Context, id uuid.UUID) (Entry, error)
 	GetEntryHash(ctx context.Context, id uuid.UUID) ([]byte, error)
 	GetJobRun(ctx context.Context, id uuid.UUID) (JobRun, error)
@@ -105,6 +109,8 @@ type Querier interface {
 	GetProviderEntry(ctx context.Context, arg GetProviderEntryParams) (ProviderEntry, error)
 	// SPDX-License-Identifier: GPL-3.0-or-later
 	// What meta has for a batch of a provider's records, to skip unchanged ones.
+	// Locked, so a merge doesn't move a record to another entry before the
+	// batch writes it.
 	GetProviderEntryStates(ctx context.Context, arg GetProviderEntryStatesParams) ([]GetProviderEntryStatesRow, error)
 	GetRedirect(ctx context.Context, fromID uuid.UUID) (uuid.UUID, error)
 	GetSearchIndex(ctx context.Context, backend string) (SearchIndex, error)
@@ -186,6 +192,14 @@ type Querier interface {
 	// Reads for the API: everything a page of results needs, for many entries
 	// at once.
 	ListTitlesForEntries(ctx context.Context, ids []uuid.UUID) ([]EntryTitle, error)
+	// Every undecided or dismissed pair of the entries, and of entries merged
+	// into them before.
+	LockDuplicatesOf(ctx context.Context, ids []uuid.UUID) error
+	// The strongest row lock: it also waits for (here: refuses while there are)
+	// uncommitted rows that reference the entries, such as a new provider
+	// record or a new pair, and keeps further ones out.
+	LockEntriesForMerge(ctx context.Context, ids []uuid.UUID) error
+	LockProviderEntriesOf(ctx context.Context, ids []uuid.UUID) error
 	// Entries an ID points at: through the IDs entries carry, or through the
 	// provider record itself (records a provider merged keep pointing at the
 	// entry of their target).

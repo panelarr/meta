@@ -83,6 +83,10 @@ type Def struct {
 	Schedule    Schedule
 	Params      []Param
 	Cancellable bool
+	// Exclusive names a set of jobs of which only one runs at a time,
+	// across every meta process on the database. Starting another answers a
+	// *RunningError naming the one that runs.
+	Exclusive string
 	// Disabled, when set, says why the job can't run right now, for the
 	// admin; "" when it can. It is asked every time, so it follows the
 	// current settings. While it gives a reason, RunJob refuses the job and

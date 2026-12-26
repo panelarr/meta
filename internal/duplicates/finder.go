@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/panelarr/meta/internal/store/db"
 )
 
 // FinderOptions tune candidate generation.
@@ -401,8 +403,8 @@ func (f *Finder) partners(ctx context.Context, ids []uuid.UUID, similar bool, to
 }
 
 // LoadFeatures loads what scoring compares of the given entries.
-func LoadFeatures(ctx context.Context, pool *pgxpool.Pool, ids []uuid.UUID) (map[uuid.UUID]*Features, error) {
-	rows, err := pool.Query(ctx, `
+func LoadFeatures(ctx context.Context, tx db.DBTX, ids []uuid.UUID) (map[uuid.UUID]*Features, error) {
+	rows, err := tx.Query(ctx, `
 		SELECT e.id, e.state, e.title, e.type, e.original_language, coalesce(e.year, 0), coalesce(e.content_hash, ''::bytea),
 			coalesce((SELECT array_agg(DISTINCT t.norm) FROM entry_titles t WHERE t.entry_id = e.id AND t.norm <> ''), '{}'),
 			coalesce((SELECT array_agg(DISTINCT p.name_key) FROM entry_credits c JOIN persons p ON p.id = c.person_id WHERE c.entry_id = e.id), '{}'),

@@ -6,6 +6,21 @@
 -- name: GetEntries :many
 SELECT * FROM entries WHERE id = ANY(@ids::uuid[]);
 
+-- name: GetEntriesForWrite :many
+-- GetEntries for a rebuild: locked, so an entry isn't merged into another
+-- one between reading and writing it.
+SELECT * FROM entries WHERE id = ANY(@ids::uuid[]) ORDER BY id FOR NO KEY UPDATE;
+
+-- name: LockEntriesForMerge :exec
+-- The strongest row lock: it also waits for (here: refuses while there are)
+-- uncommitted rows that reference the entries, such as a new provider
+-- record or a new pair, and keeps further ones out.
+SELECT id FROM entries WHERE id = ANY(@ids::uuid[]) ORDER BY id FOR UPDATE NOWAIT;
+
+-- name: LockProviderEntriesOf :exec
+SELECT external_id FROM provider_entries WHERE entry_id = ANY(@ids::uuid[])
+ORDER BY provider, external_id FOR UPDATE NOWAIT;
+
 -- name: ListProviderEntriesForEntries :many
 SELECT * FROM provider_entries WHERE entry_id = ANY(@ids::uuid[]) ORDER BY entry_id, provider, external_id;
 
@@ -120,11 +135,13 @@ WHERE m.provider = @provider
 
 -- name: FindEntriesForRefs :many
 -- Entries carrying any of the given IDs. The caller matches exact
--- (provider, id) pairs; the two arrays only narrow the index scan.
+-- (provider, id) pairs; the two arrays only narrow the index scan. The
+-- lock keeps an entry from being merged away while a record joins it.
 SELECT x.provider, x.external_id, x.entry_id, e.state
 FROM entry_external_ids x
 JOIN entries e ON e.id = x.entry_id
-WHERE x.provider = ANY(@providers::text[]) AND x.external_id = ANY(@external_ids::text[]);
+WHERE x.provider = ANY(@providers::text[]) AND x.external_id = ANY(@external_ids::text[])
+FOR KEY SHARE OF e;
 
 -- name: UpsertNameOnlyPersons :many
 INSERT INTO persons (id, name, name_key, has_ids, data)

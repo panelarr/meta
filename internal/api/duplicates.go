@@ -18,6 +18,7 @@ import (
 	metav1 "github.com/panelarr/meta/gen/panelarr/meta/v1"
 	"github.com/panelarr/meta/gen/panelarr/meta/v1/metav1connect"
 	"github.com/panelarr/meta/internal/auth"
+	"github.com/panelarr/meta/internal/catalog"
 	"github.com/panelarr/meta/internal/duplicates"
 	"github.com/panelarr/meta/internal/store"
 	"github.com/panelarr/meta/internal/store/db"
@@ -47,6 +48,8 @@ func dupErr(err error) error {
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, duplicates.ErrDecided), errors.Is(err, duplicates.ErrNoSecrets):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
+	case errors.Is(err, catalog.ErrBusy):
+		return connect.NewError(connect.CodeUnavailable, err)
 	}
 	return err
 }

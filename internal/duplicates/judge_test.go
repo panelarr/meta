@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/panelarr/meta/internal/config"
 	"github.com/panelarr/meta/internal/duplicates"
 )
 
@@ -201,7 +204,7 @@ func TestJudgeOpenCachesAndCaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := &countJudge{tokens: 100}
-	rep, err := duplicates.JudgeOpen(ctx, f.st.Pool, j, duplicates.JudgeOptions{}, nil)
+	rep, err := duplicates.JudgeOpen(ctx, f.st.Pool, j, duplicates.JudgeOptions{}, nil, nil)
 	if err != nil || rep.Judged != 1 || rep.Tokens != 100 || j.calls.Load() != 1 {
 		t.Fatalf("first round: %+v %v", rep, err)
 	}
@@ -210,14 +213,14 @@ func TestJudgeOpenCachesAndCaps(t *testing.T) {
 		t.Fatalf("stored verdict: %s %v", verdict, err)
 	}
 	// Judged pairs aren't asked again.
-	if rep, _ := duplicates.JudgeOpen(ctx, f.st.Pool, j, duplicates.JudgeOptions{}, nil); rep.Judged != 0 || j.calls.Load() != 1 {
+	if rep, _ := duplicates.JudgeOpen(ctx, f.st.Pool, j, duplicates.JudgeOptions{}, nil, nil); rep.Judged != 0 || j.calls.Load() != 1 {
 		t.Fatalf("second round: %+v", rep)
 	}
 	// An unchanged pair found again reuses the cached verdict.
 	if _, err := f.st.Pool.Exec(ctx, `UPDATE duplicate_candidates SET verdict = NULL`); err != nil {
 		t.Fatal(err)
 	}
-	if rep, _ := duplicates.JudgeOpen(ctx, f.st.Pool, j, duplicates.JudgeOptions{}, nil); rep.Cached != 1 || j.calls.Load() != 1 {
+	if rep, _ := duplicates.JudgeOpen(ctx, f.st.Pool, j, duplicates.JudgeOptions{}, nil, nil); rep.Cached != 1 || j.calls.Load() != 1 {
 		t.Fatalf("cache: %+v", rep)
 	}
 	// A token budget already spent stops the round before asking.
@@ -225,7 +228,7 @@ func TestJudgeOpenCachesAndCaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	big := &countJudge{tokens: 10}
-	if rep, _ := duplicates.JudgeOpen(ctx, f.st.Pool, big, duplicates.JudgeOptions{MaxTokens: 1, MaxPairs: 10}, nil); rep.Judged != 1 {
+	if rep, _ := duplicates.JudgeOpen(ctx, f.st.Pool, big, duplicates.JudgeOptions{MaxTokens: 1, MaxPairs: 10}, nil, nil); rep.Judged != 1 {
 		t.Fatalf("budget: %+v", rep)
 	}
 	// Failures are noted and leave the pair for later.
@@ -233,8 +236,55 @@ func TestJudgeOpenCachesAndCaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	var notes []string
-	rep, err = duplicates.JudgeOpen(ctx, f.st.Pool, &countJudge{fail: true}, duplicates.JudgeOptions{}, func(_, msg, _ string) { notes = append(notes, msg) })
+	rep, err = duplicates.JudgeOpen(ctx, f.st.Pool, &countJudge{fail: true}, duplicates.JudgeOptions{}, nil, func(_, msg, _ string) { notes = append(notes, msg) })
 	if err != nil || rep.Failed != 1 || len(notes) != 1 {
 		t.Fatalf("failure: %+v %v %v", rep, err, notes)
+	}
+}
+
+// flakyJudge fails the calls (counted from 1) that fails says.
+type flakyJudge struct {
+	countJudge
+	fails func(call int32) bool
+}
+
+func (f *flakyJudge) Judge(ctx context.Context, a, b duplicates.Side) (duplicates.Verdict, error) {
+	v, err := f.countJudge.Judge(ctx, a, b)
+	if f.fails(f.calls.Load()) {
+		return duplicates.Verdict{}, errors.New("upstream went away")
+	}
+	return v, err
+}
+
+func TestJudgeOpenStopsAfterFailuresInARow(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := newShelf(t, 40, config.Duplicates{}, nil)
+	for i := 1; i < 40; i += 2 {
+		s.pair(strconv.Itoa(i), strconv.Itoa(i+1), "open", "", 0)
+	}
+	// Four in a row, one that works, then nothing any more after the tenth.
+	j := &flakyJudge{fails: func(call int32) bool { return call >= 2 && call <= 5 || call > 10 }}
+	var seen []int64
+	rep, err := duplicates.JudgeOpen(ctx, s.st.Pool, j, duplicates.JudgeOptions{}, func(done, total int64, _ duplicates.JudgeReport) {
+		if total != 20 {
+			t.Errorf("total %d", total)
+		}
+		seen = append(seen, done)
+	}, nil)
+	if err != nil || rep.Judged != 6 || rep.Failed != 9 || j.calls.Load() != 15 || !strings.Contains(rep.Stopped, "5 times in a row: upstream went away") {
+		t.Fatalf("outage: %+v after %d calls, %v", rep, j.calls.Load(), err)
+	}
+	if len(seen) != 16 || seen[0] != 0 || seen[15] != 15 || !slices.IsSorted(seen) {
+		t.Fatalf("progress: %v", seen)
+	}
+	if n := s.count("verdict IS NOT NULL"); n != 6 {
+		t.Fatalf("%d verdicts stayed", n)
+	}
+	// The next run does the rest only.
+	next := &countJudge{}
+	rep, err = duplicates.JudgeOpen(ctx, s.st.Pool, next, duplicates.JudgeOptions{}, func(done, _ int64, _ duplicates.JudgeReport) { seen = append(seen, done) }, nil)
+	if err != nil || rep.Judged != 14 || rep.Stopped != "" || next.calls.Load() != 14 || seen[len(seen)-1] != 14 {
+		t.Fatalf("continued: %+v %v", rep, err)
 	}
 }

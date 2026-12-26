@@ -50,6 +50,8 @@ const getProviderEntryStates = `-- name: GetProviderEntryStates :many
 SELECT external_id, content_hash, entry_id, state, merged_into
 FROM provider_entries
 WHERE provider = $1 AND external_id = ANY($2::text[])
+ORDER BY external_id
+FOR UPDATE
 `
 
 type GetProviderEntryStatesParams struct {
@@ -67,6 +69,8 @@ type GetProviderEntryStatesRow struct {
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What meta has for a batch of a provider's records, to skip unchanged ones.
+// Locked, so a merge doesn't move a record to another entry before the
+// batch writes it.
 func (q *Queries) GetProviderEntryStates(ctx context.Context, arg GetProviderEntryStatesParams) ([]GetProviderEntryStatesRow, error) {
 	rows, err := q.db.Query(ctx, getProviderEntryStates, arg.Provider, arg.ExternalIds)
 	if err != nil {

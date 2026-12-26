@@ -373,3 +373,46 @@ func TestDisabledJobIsRefusedAndNotScheduled(t *testing.T) {
 		t.Fatal("plain job disabled")
 	}
 }
+
+func TestExclusiveJobs(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := storetest.New(t)
+	release := make(chan struct{})
+	add := func(m *Manager) {
+		block := func(context.Context, *Recorder) error { <-release; return nil }
+		m.Add(Def{ID: "find", Exclusive: "pairs"}, block)
+		m.Add(Def{ID: "merge", Exclusive: "pairs"}, block)
+		m.Add(Def{ID: "other"}, block)
+	}
+	// Two managers are two meta processes on one database.
+	here, there := newManager(t, st, 100), newManager(t, st, 100)
+	end := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(end) // before the managers wait for their runs
+	add(here)
+	add(there)
+	first, err := here.RunJob(ctx, "find", Request{Trigger: TriggerManual})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []*Manager{here, there} {
+		var busy *RunningError
+		if _, err := m.RunJob(ctx, "merge", Request{Trigger: TriggerManual}); !errors.As(err, &busy) || busy.JobID != "find" || busy.RunID != first.ID {
+			t.Fatalf("merge while find runs: %v", err)
+		}
+	}
+	other, err := here.RunJob(ctx, "other", Request{Trigger: TriggerManual})
+	if err != nil {
+		t.Fatalf("a job outside the set: %v", err)
+	}
+	end()
+	wait(t, here, first.ID)
+	wait(t, here, other.ID)
+	here.Wait() // the locks go after the run is recorded
+	// The refused start gave its own lock back too.
+	second, err := there.RunJob(ctx, "merge", Request{Trigger: TriggerManual})
+	if err != nil {
+		t.Fatalf("merge after find ended: %v", err)
+	}
+	wait(t, there, second.ID)
+}

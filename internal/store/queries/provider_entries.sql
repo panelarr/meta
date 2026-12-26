@@ -2,9 +2,13 @@
 
 -- name: GetProviderEntryStates :many
 -- What meta has for a batch of a provider's records, to skip unchanged ones.
+-- Locked, so a merge doesn't move a record to another entry before the
+-- batch writes it.
 SELECT external_id, content_hash, entry_id, state, merged_into
 FROM provider_entries
-WHERE provider = @provider AND external_id = ANY(@external_ids::text[]);
+WHERE provider = @provider AND external_id = ANY(@external_ids::text[])
+ORDER BY external_id
+FOR UPDATE;
 
 -- name: UpsertProviderEntry :exec
 INSERT INTO provider_entries (

@@ -129,10 +129,11 @@ Every background job and its runs, with the same messages and paths as the other
 | `rebuild-entries` | | Rebuild every entry from the stored records. Runs at startup when an upgrade queued it (trigger `startup`) |
 | `search-rebuild` | | Build a new search engine index and swap it in. Runs on its own (trigger `startup` or `system`) on first use, after a document schema change and when too many changes pile up |
 | `search-indexer` | | Apply every waiting entry change to the search engine now |
-| `duplicates` | `full`, `judge` | Find pairs of entries that are probably the same work; rate the best with the decision model when it is on |
+| `duplicates` | `full`, `judge`, `max_pairs` and `max_tokens` (defaults `duplicates.judge.max_pairs` and `.max_tokens`) | Find pairs of entries that are probably the same work; rate the best with the decision model when it is on, within the two limits |
+| `merge_duplicates` | `min_same` (50 to 100, default `95`), `dry_run` (default `true`), `expect_merged` (optional) | Merge the open pairs the decision model rated as the same work with at least `min_same` percent, or only count them ([rules and counts](duplicates.md#merging-rated-pairs)). Can't be undone |
 | `stale-refresh` | `limit` (default `jobs.stale_refresh.limit`) | Look up again the entries whose records are older than `ingest.stale_after`, oldest first, from providers that support lookups |
 
-Job IDs match `^[a-z0-9][a-z0-9._-]*$`: a `:` would read as the custom verb in `…:run`. Runs record their trigger (`schedule`, `manual`, `startup`, or `system` when meta started the run on its own while running) and, for manual runs, who started them (the admin, a client's name, or `cli`). A scheduled run that finds its job still running is recorded as `skipped`.
+Job IDs match `^[a-z0-9][a-z0-9._-]*$`: a `:` would read as the custom verb in `…:run`. Runs record their trigger (`schedule`, `manual`, `startup`, or `system` when meta started the run on its own while running) and, for manual runs, who started them (the admin, a client's name, or `cli`). A scheduled run that finds its job still running is recorded as `skipped`. `duplicates` and `merge_duplicates` never run at the same time: starting one while the other runs answers `ALREADY_RUNNING` with the other's run.
 
 **Jobs that can't run now.** A job with a `disabled_reason` (a sentence for the admin) doesn't apply to the current setup: `RunJob` refuses it with `JOB_DISABLED`, its schedule doesn't fire and `next_run_at` is unset (`schedule` still shows what is configured). meta works the reason out on every request, so it follows the settings at once:
 
@@ -149,12 +150,12 @@ A run that was already going on when the reason appeared finishes as usual. Each
 |---|---|---|
 | `ListDuplicates` | `GET /v1/admin/duplicates?status=DUPLICATE_STATUS_OPEN&minScore=0.8&judgedOnly=true` | Pairs with both entries' summaries, score, signals and verdict, best first |
 | `GetDuplicate` | `GET /v1/admin/duplicates/{id}` | One pair |
-| `ConfirmDuplicate` | `POST /v1/admin/duplicates/{id}:confirm` with `{"keep": "a"}` | Merge the pair; `keep` is the entry that stays (empty: the more popular). Returns the entry |
+| `ConfirmDuplicate` | `POST /v1/admin/duplicates/{id}:confirm` with `{"keep": "a"}` | Merge the pair; `keep` is the entry that stays (empty: the more popular). Returns the entry. 503 `unavailable` when something else kept writing the entries for 30 seconds: try again |
 | `DismissDuplicate` | `POST /v1/admin/duplicates/{id}:dismiss` with `{"note": "…"}` | Different works, for good |
 | `ReopenDuplicate` | `POST /v1/admin/duplicates/{id}:reopen` | Take a dismissal back |
 | `GetDecisionJudge`, `PutDecisionJudge`, `TestDecisionJudge`, `ResetDecisionJudge` | `/v1/admin/decision-judge` (`:test`, `:reset`) | The optional decision model; the key is never returned |
 
-Pairs are found by the `duplicates` job (params `full`, `judge`). See [duplicates](duplicates.md).
+Pairs are found by the `duplicates` job; the `merge_duplicates` job confirms rated pairs in bulk, with `decided_by` `automatic (merge_duplicates)`. See [duplicates](duplicates.md).
 
 ## Search engine (`MetaIntegrationsService`)
 

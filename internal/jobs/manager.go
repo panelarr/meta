@@ -273,6 +273,23 @@ func (m *Manager) GetRun(ctx context.Context, id string) (Run, error) {
 	return Run{}, fmt.Errorf("%w: no run %s", ErrNotFound, id)
 }
 
+// exclusiveRun says which other job of def's exclusive set is running.
+func (m *Manager) exclusiveRun(ctx context.Context, def Def) *RunningError {
+	m.mu.Lock()
+	funcs := m.funcs
+	m.mu.Unlock()
+	for _, f := range funcs {
+		if f.def.Exclusive != def.Exclusive || f.def.ID == def.ID {
+			continue
+		}
+		if r, err := m.st.RunningJobRun(ctx, f.def.ID); err == nil {
+			return &RunningError{JobID: f.def.ID, RunID: r.ID.String()}
+		}
+	}
+	// It started or ended this moment.
+	return &RunningError{JobID: def.Exclusive}
+}
+
 // Cancel stops a run of any job.
 func (m *Manager) Cancel(ctx context.Context, runID string) (Summary, error) {
 	run, err := m.GetRun(ctx, runID)

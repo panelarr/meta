@@ -108,6 +108,7 @@ SELECT x.provider, x.external_id, x.entry_id, e.state
 FROM entry_external_ids x
 JOIN entries e ON e.id = x.entry_id
 WHERE x.provider = ANY($1::text[]) AND x.external_id = ANY($2::text[])
+FOR KEY SHARE OF e
 `
 
 type FindEntriesForRefsParams struct {
@@ -123,7 +124,8 @@ type FindEntriesForRefsRow struct {
 }
 
 // Entries carrying any of the given IDs. The caller matches exact
-// (provider, id) pairs; the two arrays only narrow the index scan.
+// (provider, id) pairs; the two arrays only narrow the index scan. The
+// lock keeps an entry from being merged away while a record joins it.
 func (q *Queries) FindEntriesForRefs(ctx context.Context, arg FindEntriesForRefsParams) ([]FindEntriesForRefsRow, error) {
 	rows, err := q.db.Query(ctx, findEntriesForRefs, arg.Providers, arg.ExternalIds)
 	if err != nil {
@@ -169,6 +171,60 @@ SELECT id, state, merged_into, title, type, raw_type, status, raw_status, conten
 // costs a handful of round trips instead of several per record.
 func (q *Queries) GetEntries(ctx context.Context, ids []uuid.UUID) ([]Entry, error) {
 	rows, err := q.db.Query(ctx, getEntries, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Entry{}
+	for rows.Next() {
+		var i Entry
+		if err := rows.Scan(
+			&i.ID,
+			&i.State,
+			&i.MergedInto,
+			&i.Title,
+			&i.Type,
+			&i.RawType,
+			&i.Status,
+			&i.RawStatus,
+			&i.ContentRating,
+			&i.RawContentRating,
+			&i.OriginalLanguage,
+			&i.Year,
+			&i.Rating,
+			&i.Popularity,
+			&i.PopularityRank,
+			&i.Cover,
+			&i.Dates,
+			&i.Progress,
+			&i.Adaptations,
+			&i.Items,
+			&i.Licenses,
+			&i.Stats,
+			&i.FieldSources,
+			&i.SearchVector,
+			&i.ContentHash,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getEntriesForWrite = `-- name: GetEntriesForWrite :many
+SELECT id, state, merged_into, title, type, raw_type, status, raw_status, content_rating, raw_content_rating, original_language, year, rating, popularity, popularity_rank, cover, dates, progress, adaptations, items, licenses, stats, field_sources, search_vector, content_hash, created_at, updated_at FROM entries WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE
+`
+
+// GetEntries for a rebuild: locked, so an entry isn't merged into another
+// one between reading and writing it.
+func (q *Queries) GetEntriesForWrite(ctx context.Context, ids []uuid.UUID) ([]Entry, error) {
+	rows, err := q.db.Query(ctx, getEntriesForWrite, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -336,6 +392,28 @@ func (q *Queries) ListProviderEntriesForEntries(ctx context.Context, ids []uuid.
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockEntriesForMerge = `-- name: LockEntriesForMerge :exec
+SELECT id FROM entries WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE NOWAIT
+`
+
+// The strongest row lock: it also waits for (here: refuses while there are)
+// uncommitted rows that reference the entries, such as a new provider
+// record or a new pair, and keeps further ones out.
+func (q *Queries) LockEntriesForMerge(ctx context.Context, ids []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockEntriesForMerge, ids)
+	return err
+}
+
+const lockProviderEntriesOf = `-- name: LockProviderEntriesOf :exec
+SELECT external_id FROM provider_entries WHERE entry_id = ANY($1::uuid[])
+ORDER BY provider, external_id FOR UPDATE NOWAIT
+`
+
+func (q *Queries) LockProviderEntriesOf(ctx context.Context, ids []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockProviderEntriesOf, ids)
+	return err
 }
 
 const pendingMaintenance = `-- name: PendingMaintenance :many

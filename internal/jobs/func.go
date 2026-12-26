@@ -78,13 +78,22 @@ func (f *funcJob) begin(base context.Context, req Request) (*active, context.Con
 		}
 		return nil, nil, busy
 	}
+	if f.def.Exclusive != "" {
+		if err := conn.QueryRow(base, `SELECT pg_try_advisory_lock(hashtext('meta-jobs:' || $1))`, f.def.Exclusive).Scan(&locked); err != nil || !locked {
+			f.unlock(conn)
+			if err != nil {
+				return nil, nil, err
+			}
+			return nil, nil, f.m.exclusiveRun(base, f.def)
+		}
+	}
 	params, _ := json.Marshal(nonNil(req.Params))
 	row, err := st.CreateJobRun(base, db.CreateJobRunParams{
 		ID: uuid.Must(uuid.NewV7()), JobID: f.def.ID, Trigger: req.Trigger, Status: StatusRunning,
 		TriggeredBy: req.By, Params: params,
 	})
 	if err != nil {
-		unlock(conn, f.def.ID)
+		f.unlock(conn)
 		return nil, nil, err
 	}
 	ctx, cancel := context.WithCancel(base)
@@ -99,10 +108,11 @@ func nonNil(m map[string]string) map[string]string {
 	return m
 }
 
-func unlock(conn *pgxpool.Conn, id string) {
+// unlock gives back every lock of a run; its connection holds no others.
+func (f *funcJob) unlock(conn *pgxpool.Conn) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := conn.Exec(ctx, `SELECT pg_advisory_unlock(hashtext('meta-job:' || $1))`, id); err != nil {
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_unlock_all()`); err != nil {
 		// Closing the connection drops the lock.
 		_ = conn.Conn().Close(ctx)
 	}
@@ -142,7 +152,7 @@ func (f *funcJob) execute(ctx context.Context, run *active) (err error) {
 		}
 		log.Info("job finished", "status", status, "message", msg, "took", time.Since(start).Round(time.Millisecond))
 		run.cancel()
-		unlock(run.conn, f.def.ID)
+		f.unlock(run.conn)
 		f.mu.Lock()
 		f.current, f.cancel = uuid.Nil, nil
 		f.mu.Unlock()

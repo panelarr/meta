@@ -48,6 +48,7 @@ The plan for the first version of meta and its first plugin, [meta-mangabaka](ht
 | # | Slice | Repo | Branch | State |
 |---|---|---|---|---|
 | 1 | Candidates (title keys, similar titles, shared IDs; scoring), curator merge, review API, optional decision models (OpenAI Decisions, TypeSafe, Clef), job, admin page, docs, scale test | meta | `feat/duplicates-candidates` | done |
+| 2 | Job that merges every pair the decision model rated above a chosen percentage (groups, dry run by default); `max_pairs` and `max_tokens` per run of the duplicates job | meta | `feat/meta-merge-rated-duplicates` | in review |
 
 ## Network profiles from Panelarr (GOAL-0016)
 
