@@ -52,7 +52,10 @@ type JudgeReport struct {
 	Judged int64
 	Cached int64
 	Failed int64
-	Tokens int64
+	// Refused pairs are ones the model declined to rate. They keep no
+	// verdict and are not part of Failed.
+	Refused int64
+	Tokens  int64
 	// Stopped says why the round stopped early, if it did.
 	Stopped string
 }
@@ -61,7 +64,8 @@ type JudgeReport struct {
 // unchanged pair already judged by the same judge and model reuses that
 // verdict instead of a new request. The round stops when the judge fails
 // maxFailures times in a row; what was judged stays, and the next round goes
-// on with the rest. progress and note may be nil.
+// on with the rest. A refusal is an answer about one pair, not a failure of
+// the judge. progress and note may be nil.
 func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptions, progress func(done, total int64, rep JudgeReport), note func(level, msg, ref string)) (JudgeReport, error) {
 	opts.defaults()
 	var rep JudgeReport
@@ -125,10 +129,17 @@ func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptio
 			if ctx.Err() != nil {
 				return rep, ctx.Err()
 			}
-			rep.Failed++
 			if note != nil {
 				note("warning", err.Error(), c.a.String()+" "+c.b.String())
 			}
+			// The judge works: this also ends a row of failures. Otherwise
+			// the best pairs, if refused, would stop every round at them.
+			if errors.Is(err, ErrRefused) {
+				rep.Refused++
+				failures = 0
+				continue
+			}
+			rep.Failed++
 			if failures++; failures >= maxFailures {
 				rep.Stopped = fmt.Sprintf("the decision model failed %d times in a row: %s", failures, err)
 				report(i + 1)

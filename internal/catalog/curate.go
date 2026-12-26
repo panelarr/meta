@@ -41,11 +41,14 @@ func (w *Writer) MergeEntries(ctx context.Context, from, into uuid.UUID, reason 
 // error to merge nothing, and may write, to record the decision together
 // with the merge. It runs again when the merge has to start over.
 //
-// A merge never waits for a row while it holds others, whatever order other
-// writers take them in: it lets go of everything and tries again, for up to
-// Options.MergeWait, then returns ErrBusy. So it can't deadlock with a sync,
-// and a sync only ever waits for one short transaction. Cancelling ctx stops
-// the waiting, not a merge that has begun.
+// The entries, records and pairs are locked without waiting, and deciding and
+// merging wait at most 250 ms for any other row: the merge then lets go of
+// everything and tries again, for up to Options.MergeWait, before returning
+// ErrBusy. A deadlock with a sync is still possible, though unlikely.
+// PostgreSQL looks for one once the sync has waited for a second, so a merge
+// that has run for about 0.8 s when it has to wait for a person or tag the
+// sync holds can still be waiting then, and the sync is ended. Cancelling ctx
+// stops the waiting, not a merge that has begun.
 func (w *Writer) MergeGroup(ctx context.Context, ids []uuid.UUID, reason string, decide func(ctx context.Context, tx db.DBTX) (into uuid.UUID, err error)) (Result, error) {
 	giveUp := time.Now().Add(w.opts.MergeWait)
 	for {
@@ -78,8 +81,8 @@ func (w *Writer) mergeGroup(ctx context.Context, ids []uuid.UUID, reason string,
 			}
 		}
 		// The rebuild may still meet a sync at the people and tags they
-		// share. Giving up well before PostgreSQL looks for deadlocks (after
-		// a second) makes the merge start over instead of failing the sync.
+		// share. Giving up soon makes the merge start over, in all but the
+		// case MergeGroup describes before PostgreSQL ends the sync.
 		if _, err := t.pgtx.Exec(ctx, "SET LOCAL lock_timeout = '250ms'"); err != nil {
 			return err
 		}
