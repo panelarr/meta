@@ -8,9 +8,14 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,6 +33,12 @@ import (
 	"github.com/panelarr/meta/sdk/client"
 	"github.com/panelarr/meta/sdk/plugin"
 )
+
+// pushTimeout bounds one handover of a network profile. Handovers to a
+// plugin wait for each other, so one that is never answered must end.
+const pushTimeout = 30 * time.Second
+
+var errStopping = errors.New("meta is closing its plugin connections")
 
 // DialFunc connects to a provider's plugin. Tests replace it to use
 // in-process plugins.
@@ -56,13 +67,20 @@ type ProfileSource func(ctx context.Context, provider string) (*metadatav1.Netwo
 
 // Host owns the configured providers.
 type Host struct {
-	metrics   *metrics.Metrics
-	profiles  ProfileSource
-	st        *store.Store
-	log       *slog.Logger
-	dial      DialFunc
-	order     []string
-	providers map[string]*Provider
+	metrics     *metrics.Metrics
+	profiles    ProfileSource
+	pushTimeout time.Duration
+	// hmu guards what ends profile handovers: handovers is the context they
+	// run under, and stopped keeps it ended for good.
+	hmu          sync.Mutex
+	handovers    context.Context
+	endHandovers context.CancelFunc
+	stopped      bool
+	st           *store.Store
+	log          *slog.Logger
+	dial         DialFunc
+	order        []string
+	providers    map[string]*Provider
 }
 
 // New prepares a host for the enabled providers in cfg. Nothing connects
@@ -71,13 +89,16 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger, dial DialFunc) *H
 	if dial == nil {
 		dial = Dial
 	}
-	h := &Host{st: st, log: log, dial: dial, providers: map[string]*Provider{}}
+	h := &Host{st: st, log: log, dial: dial, pushTimeout: pushTimeout, providers: map[string]*Provider{}}
+	h.handovers, h.endHandovers = context.WithCancel(context.Background())
 	for _, pc := range cfg.Providers {
 		if pc.Disabled {
 			continue
 		}
 		h.order = append(h.order, pc.ID)
-		h.providers[pc.ID] = &Provider{cfg: pc, host: h, log: log.With("provider", pc.ID)}
+		p := &Provider{cfg: pc, host: h, log: log.With("provider", pc.ID)}
+		p.trust, p.distrust = context.WithCancelCause(context.Background())
+		h.providers[pc.ID] = p
 	}
 	return h
 }
@@ -99,26 +120,75 @@ func (h *Host) SetMetrics(m *metrics.Metrics) { h.metrics = m }
 func (h *Host) SetProfileSource(src ProfileSource) { h.profiles = src }
 
 // PushProfiles hands every connected plugin that uses network profiles its
-// current profile, e.g. after the integrations changed.
+// current profile, e.g. after the integrations changed. Plugins are served
+// independently of each other. Concurrent calls are safe: a plugin takes one
+// handover at a time, each reading the profile when its turn comes, so the
+// last one it gets is the newest.
 func (h *Host) PushProfiles(ctx context.Context) {
+	var wg sync.WaitGroup
 	for _, p := range h.List() {
+		wg.Go(func() { p.handOverProfile(ctx) })
+	}
+	wg.Wait()
+}
+
+func (p *Provider) handOverProfile(ctx context.Context) {
+	p.link.Lock()
+	defer p.link.Unlock()
+	c, info := p.current()
+	if c == nil {
+		return // it gets its profile when it connects
+	}
+	if err := p.pushProfile(ctx, c, info); err != nil {
+		// The plugin may be on an outdated profile: don't use it. The next
+		// connection hands it over first.
+		p.log.Warn("hand network profile to plugin, dropping the connection", "err", err)
 		p.mu.Lock()
-		c, info := p.client, p.info
-		p.mu.Unlock()
-		if c == nil {
-			continue // it gets its profile when it connects
-		}
-		if err := p.pushProfile(ctx, c, info); err != nil {
-			p.log.Warn("hand network profile to plugin", "err", err)
-		}
+		defer p.mu.Unlock()
+		p.distrustLocked(err)
+		p.dropLocked(c)
+		p.setHealthLocked(context.WithoutCancel(ctx), metadatav1.HealthStatus_HEALTH_STATUS_DOWN, err.Error())
 	}
 }
 
-// Close disconnects every provider (and stops managed processes).
+// distrustLocked ends the calls and syncs running on the plugin after a
+// handover failed with err. Closing the connection wouldn't: a remote
+// plugin's has nothing to close.
+func (p *Provider) distrustLocked(err error) {
+	p.distrust(err)
+	p.trust, p.distrust = context.WithCancelCause(context.Background())
+}
+
+// StopHandovers ends the profile handovers under way and fails later ones,
+// so that shutting down doesn't wait for a plugin that doesn't answer.
+func (h *Host) StopHandovers() {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+	h.stopped = true
+	h.endHandovers()
+}
+
+// Close disconnects every provider (and stops managed processes), ending
+// the handovers under way rather than waiting for them.
 func (h *Host) Close() {
+	h.hmu.Lock()
+	h.endHandovers()
+	h.hmu.Unlock()
 	for _, p := range h.providers {
 		p.disconnect()
 	}
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+	if !h.stopped {
+		// A later use connects anew.
+		h.handovers, h.endHandovers = context.WithCancel(context.Background())
+	}
+}
+
+func (h *Host) handoverContext() context.Context {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+	return h.handovers
 }
 
 // Get returns a provider by ID.
@@ -145,8 +215,19 @@ type Provider struct {
 	host *Host
 	log  *slog.Logger
 
-	mu       sync.Mutex
-	client   client.Client
+	// link orders what sets up the plugin: connecting, disconnecting and
+	// handing over its network profile. It is held across plugin calls, so
+	// take it before mu, never while holding mu.
+	link sync.Mutex
+
+	// mu guards the fields below. It is never held while waiting for link.
+	mu     sync.Mutex
+	client client.Client
+	// trust is what calls to the plugin run under. A failed handover ends
+	// and replaces it: the plugin may be on an outdated profile, whichever
+	// connection a call was made on.
+	trust    context.Context
+	distrust context.CancelCauseFunc
 	info     *metadatav1.PluginInfo
 	health   metadatav1.HealthStatus
 	message  string
@@ -224,24 +305,35 @@ func (p *Provider) unavailable(err error) error {
 
 // conn returns a working client, connecting if needed.
 func (p *Provider) conn(ctx context.Context) (client.Client, error) {
-	p.mu.Lock()
-	c := p.client
-	p.mu.Unlock()
-	if c != nil {
+	if c, _ := p.current(); c != nil {
 		return c, nil
 	}
 	return p.connect(ctx)
 }
 
-func (p *Provider) connect(ctx context.Context) (client.Client, error) {
+// current is the connection, nil when there is none, and what the plugin
+// last reported.
+func (p *Provider) current() (client.Client, *metadatav1.PluginInfo) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.client != nil {
-		return p.client, nil
+	return p.client, p.info
+}
+
+func (p *Provider) setHealth(ctx context.Context, s metadatav1.HealthStatus, msg string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.setHealthLocked(ctx, s, msg)
+}
+
+func (p *Provider) connect(ctx context.Context) (client.Client, error) {
+	p.link.Lock()
+	defer p.link.Unlock()
+	if c, _ := p.current(); c != nil {
+		return c, nil
 	}
 	c, err := p.host.dial(ctx, p.cfg, p.log)
 	if err != nil {
-		p.setHealthLocked(ctx, metadatav1.HealthStatus_HEALTH_STATUS_DOWN, err.Error())
+		p.setHealth(ctx, metadatav1.HealthStatus_HEALTH_STATUS_DOWN, err.Error())
 		return nil, p.unavailable(err)
 	}
 	info, err := c.GetInfo(ctx)
@@ -257,28 +349,45 @@ func (p *Provider) connect(ctx context.Context) (client.Client, error) {
 			}
 		}
 	}
+	if err == nil {
+		p.mu.Lock()
+		p.info = info
+		p.buildLimits(info)
+		p.mu.Unlock()
+		// The connection outlives a caller that gives up, so the handover
+		// has to as well. The connection is published only after it: nothing
+		// uses the plugin before it has its profile.
+		// A plugin that didn't take it is tried again later rather than
+		// used without.
+		if err = p.pushProfile(context.WithoutCancel(ctx), c, info); err != nil {
+			// Calls may still be running on an earlier connection, such as
+			// one a health check dropped.
+			p.mu.Lock()
+			p.distrustLocked(err)
+			p.mu.Unlock()
+		}
+	}
 	if err != nil {
 		_ = c.Close()
-		p.setHealthLocked(ctx, metadatav1.HealthStatus_HEALTH_STATUS_DOWN, err.Error())
+		p.setHealth(context.WithoutCancel(ctx), metadatav1.HealthStatus_HEALTH_STATUS_DOWN, err.Error())
 		return nil, p.unavailable(err)
-	}
-	p.client = c
-	p.info = info
-	p.buildLimits(info)
-	if err := p.pushProfile(ctx, c, info); err != nil {
-		p.log.Warn("hand network profile to plugin", "err", err)
 	}
 	status := metadatav1.HealthStatus_HEALTH_STATUS_OK
 	msg := ""
 	if h, herr := c.Health(ctx); herr == nil {
 		status, msg = h.GetStatus(), h.GetMessage()
 	}
+	p.mu.Lock()
+	p.client = c
 	p.setHealthLocked(ctx, status, msg)
+	p.mu.Unlock()
 	p.log.Info("plugin connected", "plugin", info.GetId(), "version", info.GetVersion(), "mode", p.cfg.Mode())
 	return c, nil
 }
 
 func (p *Provider) disconnect() {
+	p.link.Lock() // a connection being set up is closed once it is
+	defer p.link.Unlock()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.client != nil {
@@ -312,19 +421,71 @@ func (p *Provider) setHealthLocked(ctx context.Context, s metadatav1.HealthStatu
 }
 
 // pushProfile sends the provider's profile to its plugin, if the plugin
-// uses network profiles.
+// uses network profiles. Callers hold link.
 func (p *Provider) pushProfile(ctx context.Context, c client.Client, info *metadatav1.PluginInfo) error {
 	if p.host.profiles == nil || !declaresNetworkProfile(info) {
 		return nil
 	}
-	np, err := p.host.profiles(ctx, p.cfg.ID)
-	if err != nil {
-		return err
+	running := p.host.handoverContext()
+	if running.Err() != nil {
+		return errStopping
 	}
-	start := time.Now()
-	err = c.SetNetworkProfile(ctx, np)
-	p.host.metrics.PluginCall(p.cfg.ID, "set_network_profile", start, err)
-	return err
+	ctx, cancel := context.WithTimeout(ctx, p.host.pushTimeout)
+	defer cancel()
+	defer context.AfterFunc(running, cancel)()
+	np, err := p.host.profiles(ctx, p.cfg.ID)
+	if err == nil {
+		start := time.Now()
+		err = c.SetNetworkProfile(ctx, np)
+		p.host.metrics.PluginCall(p.cfg.ID, "set_network_profile", start, err)
+	}
+	if err == nil {
+		return nil
+	}
+	// The error becomes the provider's health message, and a plugin may
+	// quote what it was sent.
+	if msg := maskProxyPassword(err.Error(), np.GetProxy()); msg != err.Error() {
+		err = errors.New(msg)
+	}
+	return fmt.Errorf("hand over network profile: %w", err)
+}
+
+// maskProxyPassword hides the proxy's password in msg, as it is and as an
+// error is likely to write it: URL-encoded or quoted. In a proxy URL the
+// user name is hidden with it.
+func maskProxyPassword(msg string, px *metadatav1.Proxy) string {
+	pw := px.GetPassword()
+	if pw == "" {
+		return msg
+	}
+	user := px.GetUsername()
+	userinfo := url.UserPassword(user, pw).String()
+	forms := []string{pw, url.QueryEscape(pw), url.PathEscape(pw)}
+	if _, encoded, ok := strings.Cut(userinfo, ":"); ok {
+		forms = append(forms, encoded)
+	}
+	if user != "" {
+		forms = append(forms, userinfo+"@", user+":"+pw+"@")
+	}
+	// Quoting a string leaves its quoted form inside the outer quotes.
+	for _, f := range slices.Clone(forms) {
+		for _, q := range []string{strconv.Quote(f), strconv.QuoteToASCII(f)} {
+			forms = append(forms, q[1:len(q)-1])
+		}
+		if j, err := json.Marshal(f); err == nil {
+			forms = append(forms, string(j[1:len(j)-1]))
+		}
+	}
+	// Longest first, so that a short form doesn't break up a longer one.
+	slices.SortFunc(forms, func(a, b string) int { return len(b) - len(a) })
+	for _, f := range forms {
+		mask := "***"
+		if strings.HasSuffix(f, "@") && user != "" {
+			mask = "***@"
+		}
+		msg = strings.ReplaceAll(msg, f, mask)
+	}
+	return msg
 }
 
 func declaresNetworkProfile(info *metadatav1.PluginInfo) bool {
@@ -376,6 +537,14 @@ func (p *Provider) checkHealth(ctx context.Context, timeout time.Duration) error
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.client != c {
+		// Dropped or replaced while the plugin answered: what was recorded
+		// then stands.
+		if p.client == nil {
+			return p.unavailable(errors.New(p.message))
+		}
+		return nil
+	}
 	if err != nil {
 		p.log.Warn("plugin health check failed", "err", err)
 		p.dropLocked(c)
@@ -469,6 +638,57 @@ func (p *Provider) acquire(ctx context.Context, kind, op string) (func(), error)
 	return release, nil
 }
 
+// call is one request to the plugin that may run.
+type call struct {
+	client client.Client
+	// ctx ends with the caller's, or when a handover fails.
+	ctx   context.Context
+	trust context.Context
+	done  func()
+}
+
+// admit takes the connection for a call once it is the call's turn, after
+// any wait for the limits: one taken before may have been dropped since,
+// and a new one gets the profile first. Call done when the call is over.
+func (p *Provider) admit(ctx context.Context) (call, error) {
+	for {
+		p.mu.Lock()
+		c, trust := p.client, p.trust
+		p.mu.Unlock()
+		if c != nil {
+			cctx, cancel := context.WithCancel(ctx)
+			stop := context.AfterFunc(trust, cancel)
+			return call{client: c, ctx: cctx, trust: trust, done: func() {
+				stop()
+				cancel()
+			}}, nil
+		}
+		if _, err := p.connect(ctx); err != nil {
+			return call{}, err
+		}
+	}
+}
+
+// ended is why a failed handover ended the calls made under trust, or nil.
+// It doesn't wrap the cause: a handover that timed out or was cancelled
+// says nothing of the kind about the call.
+func (p *Provider) ended(trust context.Context) error {
+	if trust.Err() == nil {
+		return nil
+	}
+	return p.unavailable(errors.New(context.Cause(trust).Error()))
+}
+
+// outcome is what a call that returned err should report.
+func (p *Provider) outcome(c call, err error) error {
+	if err != nil {
+		if why := p.ended(c.trust); why != nil {
+			return why
+		}
+	}
+	return err
+}
+
 // lookupKind is the on-demand ingestion kind the plugin supports.
 func (p *Provider) lookupKind() string {
 	for _, k := range []string{plugin.KindLookup, plugin.KindScrape} {
@@ -499,8 +719,8 @@ func (p *Provider) CanLookup(ctx context.Context) bool {
 
 // Get fetches one record through the plugin's lookup, within its limits.
 func (p *Provider) Get(ctx context.Context, ref *metadatav1.ExternalId) (*metadatav1.ProviderEntry, error) {
-	c, err := p.conn(ctx)
-	if err != nil {
+	// Connected, the plugin says what it supports.
+	if _, err := p.conn(ctx); err != nil {
 		return nil, err
 	}
 	kind := p.lookupKind()
@@ -512,16 +732,21 @@ func (p *Provider) Get(ctx context.Context, ref *metadatav1.ExternalId) (*metada
 		return nil, err
 	}
 	defer release()
+	c, err := p.admit(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer c.done()
 	start := time.Now()
-	e, err := c.Get(ctx, ref)
+	e, err := c.client.Get(c.ctx, ref)
+	err = p.outcome(c, err)
 	p.host.metrics.PluginCall(p.cfg.ID, "get", start, err)
 	return e, err
 }
 
 // Search searches through the plugin's lookup, within its limits.
 func (p *Provider) Search(ctx context.Context, req *metadatav1.SearchRequest) (*metadatav1.SearchResponse, error) {
-	c, err := p.conn(ctx)
-	if err != nil {
+	if _, err := p.conn(ctx); err != nil {
 		return nil, err
 	}
 	kind := p.lookupKind()
@@ -533,17 +758,22 @@ func (p *Provider) Search(ctx context.Context, req *metadatav1.SearchRequest) (*
 		return nil, err
 	}
 	defer release()
+	c, err := p.admit(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer c.done()
 	start := time.Now()
-	res, err := c.Search(ctx, req)
+	res, err := c.client.Search(c.ctx, req)
+	err = p.outcome(c, err)
 	p.host.metrics.PluginCall(p.cfg.ID, "search", start, err)
 	return res, err
 }
 
 // Sync starts a sync within the plugin's limits. Call release when the
-// stream is done.
+// stream is done. A failed handover ends the stream with an error.
 func (p *Provider) Sync(ctx context.Context, req *metadatav1.SyncRequest) (client.SyncStream, func(), error) {
-	c, err := p.conn(ctx)
-	if err != nil {
+	if _, err := p.conn(ctx); err != nil {
 		return nil, nil, err
 	}
 	if !p.Supports(req.GetKind()) {
@@ -553,12 +783,39 @@ func (p *Provider) Sync(ctx context.Context, req *metadatav1.SyncRequest) (clien
 	if err != nil {
 		return nil, nil, err
 	}
-	start := time.Now()
-	s, err := c.Sync(ctx, req)
-	p.host.metrics.PluginCall(p.cfg.ID, "sync", start, err)
+	c, err := p.admit(ctx)
 	if err != nil {
 		release()
 		return nil, nil, err
 	}
-	return s, release, nil
+	start := time.Now()
+	s, err := c.client.Sync(c.ctx, req)
+	err = p.outcome(c, err)
+	p.host.metrics.PluginCall(p.cfg.ID, "sync", start, err)
+	if err != nil {
+		c.done()
+		release()
+		return nil, nil, err
+	}
+	stream := trustedStream{SyncStream: s, ended: func() error { return p.ended(c.trust) }}
+	return stream, func() {
+		c.done()
+		release()
+	}, nil
+}
+
+// trustedStream is a sync stream that fails once a handover has.
+type trustedStream struct {
+	client.SyncStream
+	ended func() error
+}
+
+// Recv drops what arrives after a failed handover, the end of the stream
+// included: the sync must not count as complete.
+func (s trustedStream) Recv() (*metadatav1.SyncResponse, error) {
+	ev, err := s.SyncStream.Recv()
+	if why := s.ended(); why != nil {
+		return nil, why
+	}
+	return ev, err
 }
