@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/panelarr/meta/internal/config"
 	"github.com/panelarr/meta/internal/duplicates"
+	"github.com/panelarr/meta/internal/jobs"
 )
 
 var sideA = duplicates.Side{Titles: []duplicates.TitleText{{Text: "Lantern Keeper", Language: "en"}}, People: []string{"Hana Imaginary"}, Year: 2012, Type: "manga"}
@@ -286,5 +288,42 @@ func TestJudgeOpenStopsAfterFailuresInARow(t *testing.T) {
 	rep, err = duplicates.JudgeOpen(ctx, s.st.Pool, next, duplicates.JudgeOptions{}, func(done, _ int64, _ duplicates.JudgeReport) { seen = append(seen, done) }, nil)
 	if err != nil || rep.Judged != 14 || rep.Stopped != "" || next.calls.Load() != 14 || seen[len(seen)-1] != 14 {
 		t.Fatalf("continued: %+v %v", rep, err)
+	}
+}
+
+// The best pairs, which every run asks about first, are refused.
+func TestJudgeRefusalsDoNotStopTheRun(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	calls := 0
+	srv, _ := mock(t, "/v1/systemone", func(body map[string]any) (int, any) {
+		calls++
+		switch {
+		case calls <= 10 || calls == 15:
+			return http.StatusOK, map[string]any{"answers": map[string]any{"same": map[string]any{"type": "refusal"}}}
+		case calls < 20: // four failures on either side of a refusal
+			return http.StatusBadRequest, map[string]string{"error": "upstream said no"}
+		}
+		return sameAnswer(body)
+	})
+	s := newShelf(t, 40, config.Duplicates{Judge: config.Judge{
+		Enabled: true, Kind: duplicates.KindTypeSafe, URL: srv.URL, APIKey: "test-key",
+	}}, nil)
+	for i := 1; i < 40; i += 2 {
+		s.pair(strconv.Itoa(i), strconv.Itoa(i+1), "open", "", 0)
+	}
+	// Comparing would drop the pairs, whose titles aren't that similar.
+	s.exec(`INSERT INTO job_runs (id, job_id, trigger, status, started_at) VALUES ($1, $2, 'manual', 'succeeded', now() + interval '1 day')`, uuid.New(), duplicates.JobID)
+	m := jobs.New(s.st, slog.New(slog.DiscardHandler), 10)
+	m.Add(jobs.Def{ID: duplicates.JobID}, func(ctx context.Context, r *jobs.Recorder) error {
+		return s.svc.Run(ctx, r, duplicates.RunOptions{Judge: true, MaxPairs: 20, MaxTokens: 1000})
+	})
+	sum, err := m.RunAndWait(ctx, duplicates.JobID, jobs.Request{Trigger: jobs.TriggerManual})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 20 || sum.Counts["judged"] != 1 || sum.Counts["judge_refused"] != 11 || sum.Counts["judge_failed"] != 8 ||
+		strings.Contains(sum.Message, "stopped") {
+		t.Fatalf("after %d calls: %+v", calls, sum)
 	}
 }

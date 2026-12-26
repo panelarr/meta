@@ -112,6 +112,7 @@ func (s *Service) Run(ctx context.Context, r *jobs.Recorder, opts RunOptions) er
 			r.Set("judged", jr.Judged)
 			r.Set("judged_cached", jr.Cached)
 			r.Set("judge_failed", jr.Failed)
+			r.Set("judge_refused", jr.Refused)
 			r.Set("judge_tokens", jr.Tokens)
 		}
 		jr, err := JudgeOpen(ctx, s.st.Pool, j, JudgeOptions{

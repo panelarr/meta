@@ -119,26 +119,40 @@ func prequelOf(id string) func(e *metadatav1.ProviderEntry) {
 // of 1 and 2 comes.
 func TestMergeRatedWaitsForSync(t *testing.T) {
 	t.Parallel()
-	s := newShelf(t, 2, config.Duplicates{}, nil)
-	s.same("1", "2", 0.99)
-	s.on("INSERT ON entry_relations", "true", fmt.Sprintf("pg_advisory_xact_lock(%d)", gate))
-	release := s.hold(`SELECT pg_advisory_xact_lock($1)`, gate)
-	synced := make(chan error, 1)
-	go func() {
-		_, err := s.w.Apply(context.Background(), catalog.Batch{Provider: "alpha",
-			Upserts: []*metadatav1.ProviderEntry{rec("alpha", "2", "Glass Harbour", prequelOf("1"))}})
-		synced <- err
-	}()
-	s.until("advisory")
-	done := s.start(s.svc)
-	waiting(t, done)
-	release()
-	s.skipped(done, duplicates.SkipChanged)
-	if err := <-synced; err != nil {
-		t.Fatal(err)
-	}
-	if s.kept("1") != "1" || s.kept("2") != "2" {
-		t.Fatal("merged a work with its prequel")
+	for name, c := range map[string]struct {
+		stays        string // the more popular of the two
+		event, where string // where the sync pauses
+	}{
+		"the entry that goes changes": {"1", "INSERT ON entry_relations", "true"},
+		// The merge moves no record of this entry, so only its own lock on
+		// them makes it wait for a sync that hasn't written the entry yet.
+		"the entry that stays changes": {"2", "UPDATE ON provider_entries", "NEW.external_id = '2'"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newShelf(t, 2, config.Duplicates{}, nil)
+			s.same("1", "2", 0.99)
+			s.exec(`UPDATE entries SET popularity_rank = 1 WHERE id = $1`, s.ids[c.stays])
+			s.on(c.event, c.where, fmt.Sprintf("pg_advisory_xact_lock(%d)", gate))
+			release := s.hold(`SELECT pg_advisory_xact_lock($1)`, gate)
+			synced := make(chan error, 1)
+			go func() {
+				_, err := s.w.Apply(context.Background(), catalog.Batch{Provider: "alpha",
+					Upserts: []*metadatav1.ProviderEntry{rec("alpha", "2", "Glass Harbour", prequelOf("1"))}})
+				synced <- err
+			}()
+			s.until("advisory")
+			done := s.start(s.svc)
+			waiting(t, done)
+			release()
+			s.skipped(done, duplicates.SkipChanged)
+			if err := <-synced; err != nil {
+				t.Fatal(err)
+			}
+			if s.kept("1") != "1" || s.kept("2") != "2" {
+				t.Fatal("merged a work with its prequel")
+			}
+		})
 	}
 }
 
