@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.1.1](https://github.com/panelarr/meta/compare/v0.1.0...v0.1.1) (2026-12-27)
+
+
+### Features
+
+* **admin:** clear the catalogue search with × or Escape ([#7](https://github.com/panelarr/meta/issues/7)) ([17ca0c3](https://github.com/panelarr/meta/commit/17ca0c3f7659b2e400d9864e6502d4cb8940345c))
+* **duplicates:** job that merges the pairs rated above a percentage ([e0658e6](https://github.com/panelarr/meta/commit/e0658e642cdb38964abaed2d9db565d28ab8ebfd))
+* **duplicates:** job that merges the pairs rated above a percentage ([e31aa03](https://github.com/panelarr/meta/commit/e31aa030bb47b7c32234eaee97b06d30d5efd537))
+* **duplicates:** let a merge run name the number it expects ([c538da4](https://github.com/panelarr/meta/commit/c538da4a77a9f8822ff28481c876106b493a898b))
+* **host:** set a restarted plugin up again before the next call ([769ef85](https://github.com/panelarr/meta/commit/769ef8510090b0dd889c6a37820c3dbf7b12b776))
+* **host:** set a restarted plugin up again before the next call ([090c551](https://github.com/panelarr/meta/commit/090c5517f1fe4811753d9c04f01ee32d7235aae8))
+* leave duplicate pairs above a content rating out ([6c03207](https://github.com/panelarr/meta/commit/6c032073e8eabc312059160c207755034a931de4))
+* rating filter for duplicates, and keep model answers honest ([8e1e7e2](https://github.com/panelarr/meta/commit/8e1e7e2664cfb0f9b4992030892b43c18fad92f5))
+* say when entries share an ID, and when it could not be looked up ([77b68b4](https://github.com/panelarr/meta/commit/77b68b4e1c9007e40330bceaa2fb1544cefbb2fc))
+* say when entries share an ID, and when it could not be looked up ([53fa54b](https://github.com/panelarr/meta/commit/53fa54b4e63d9dedce6b636c6e7de340015acd09))
+* **sdk:** let a host tell that a plugin was restarted and set it up again ([5a59ef7](https://github.com/panelarr/meta/commit/5a59ef7b3506c56d263d13480ae0c249a0c7fd3d))
+
+
+### Bug Fixes
+
+* count refused requests towards max_tokens ([38536be](https://github.com/panelarr/meta/commit/38536be41ca4056ebb5d44d6803e2bea174a6461))
+* **deps:** close vite and otel/trace advisories and move to Go 1.27.5 ([7fdd4d8](https://github.com/panelarr/meta/commit/7fdd4d8fa9ca67bd30b1e56818e75822fe744f82))
+* **deps:** close vite and otel/trace advisories and move to Go 1.27.5 ([2ce8923](https://github.com/panelarr/meta/commit/2ce8923c0573add64688d2b76cf59001be981d4f))
+* don't fail rate-limited lookups on a failure they waited past ([cbec520](https://github.com/panelarr/meta/commit/cbec52007a1c761dd2941fbde52550ac945afa4b))
+* don't store a decision model's answer without a rating as 0 % ([4dd9eac](https://github.com/panelarr/meta/commit/4dd9eac28a0f39f48adcdf13e05eb97270b4c815))
+* **duplicates:** check a group inside the merge that can't be undone ([c133d6e](https://github.com/panelarr/meta/commit/c133d6e291a2063b91219a7a76bdaf9c9d46ef2d))
+* **duplicates:** go on rating past pairs the model refuses ([f21b866](https://github.com/panelarr/meta/commit/f21b8666a5efc6e9dabbf4529d122b65b1275bd5))
+* **duplicates:** go on rating past pairs the model refuses ([1c99c12](https://github.com/panelarr/meta/commit/1c99c1290e30bab8aa2644755d1d4a4105eeb63b))
+* hold plugin calls until a changed network profile is handed over ([1657140](https://github.com/panelarr/meta/commit/16571406b6dbf66365af9c78e0d443fd5568da42))
+* hold the handover time limit after several profile saves ([8ae1582](https://github.com/panelarr/meta/commit/8ae158275eeb1523a5f653a24daf43a134fcc9bf))
+* hold the handover time limit after several profile saves ([a30dd24](https://github.com/panelarr/meta/commit/a30dd249dbe2ecf75ad122c6d7239a5933bfcb83))
+* **host:** don't use a plugin whose profile handover failed ([6e358d3](https://github.com/panelarr/meta/commit/6e358d30668dc0776d6bca2c47b6b9c7ccff52cb))
+* **host:** end what runs on a plugin when its profile handover fails ([1ea9205](https://github.com/panelarr/meta/commit/1ea9205f07869ebf4452e4ae125d37c0172818e1))
+* **host:** hand network profiles to each plugin in order ([97c607e](https://github.com/panelarr/meta/commit/97c607e052b4c010882aaf492a20528810f84acf))
+* **host:** hand network profiles to each plugin in order ([25f479d](https://github.com/panelarr/meta/commit/25f479dc1dd271e5a838ffcaec6bd90e7da67e95))
+* keep a failure that arrives with a slot as the call's answer ([c5d1178](https://github.com/panelarr/meta/commit/c5d1178f3f206bf6a1112860c1293eaee42dd2e0))
+* read the duplicate rating filter again during a run ([9714f6b](https://github.com/panelarr/meta/commit/9714f6b2dbf3745fbf45815b8eb3f50bf75a95e8))
+* refuse page tokens whose offset does not fit 32 bits ([36069e1](https://github.com/panelarr/meta/commit/36069e1992f2a0431d34c103b40ee7f5ecb30307))
+* remember that a decision model refused a pair ([0cfde79](https://github.com/panelarr/meta/commit/0cfde79001a108e81367dbc8ee7323bb558dd494))
+* **sdk:** accept only the instance ID given last, from every header value ([5a61a41](https://github.com/panelarr/meta/commit/5a61a41715913aee9359942c1030999e42880aa1))
+
 ## 0.1.0 (2026-11-09)
 
 
