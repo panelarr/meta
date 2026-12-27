@@ -56,7 +56,7 @@ A plugin can list services the host offers that it can use, e.g. `network_profil
 
 ### Network profiles (`network_profile`)
 
-A plugin that declares `network_profile` receives a **network profile** with `SetNetworkProfile`: when the host connects to it, and again whenever the admin changes the profile in effect for that provider (see meta's [integrations](integrations.md)). An unset profile means a direct connection with the plugin's own defaults. meta sends one plugin one profile at a time, the newest last, and waits at most 30 seconds for the answer. If a handover fails (the plugin rejects the profile or doesn't answer, or meta can't read it), meta doesn't use the plugin: it drops the connection, ends the calls and syncs running on the plugin (such a sync counts as failed), reports the plugin as down with the reason, and connects again later. A plugin must not apply a profile once its `SetNetworkProfile` call has been cancelled or has passed its deadline: meta has given up on it and may already have sent a newer one.
+A plugin that declares `network_profile` receives a **network profile** with `SetNetworkProfile`: when the host connects to it, and again whenever the admin changes the profile in effect for that provider (see meta's [integrations](integrations.md)). An unset profile means a direct connection with the plugin's own defaults. meta sends one plugin one profile at a time, the newest last, and waits at most 30 seconds for the answer. A call made after a change waits for the plugin to take the new profile, and fails if it doesn't, so nothing runs on the old one. Calls and syncs that already run go on. If a handover fails (the plugin rejects the profile or doesn't answer, or meta can't read it), meta doesn't use the plugin: it drops the connection, ends the calls and syncs running on the plugin (such a sync counts as failed), reports the plugin as down with the reason, and connects again later. A plugin must not apply a profile once its `SetNetworkProfile` call has been cancelled or has passed its deadline: meta has given up on it and may already have sent a newer one.
 
 | Field | What the plugin must do |
 |---|---|
@@ -72,6 +72,42 @@ The profile can carry a proxy password, so remote plugins should be reached over
 ## Settings
 
 `GetSettingsSchema` returns a JSON Schema (draft 2020-12). meta stores the values an admin enters and sends them with `SetSettings` after it starts or connects to the plugin, and whenever they change. `SetSettings` validates them, applies defaults and returns what is in effect. The SDK's `sdk/settings` package does the validation.
+
+## Restarts and instances
+
+A plugin keeps the settings and the network profile it was sent in memory, unless it stores them itself. A host can tell that a plugin was restarted and set it up again:
+
+1. `HealthResponse.instance_id` identifies the run of the plugin. It changes whenever the plugin starts and stays the same while it runs.
+2. The host names it on its calls in the request header (gRPC metadata) `panelarr-expect-instance`. It takes the ID from `Health`, sends the settings, then the network profile, then its normal calls, all naming that ID.
+3. A plugin whose current ID is another refuses the call before doing anything, with `failed_precondition` and a `google.rpc.ErrorInfo` whose reason is `INSTANCE_CHANGED` (domain `panelarr.plugin`).
+4. The host then asks `Health`, sets the plugin up again and can repeat the call: the refused one did nothing.
+
+A plugin must follow these rules:
+
+- Fill in `instance_id` in every `Health` answer, with a new random value at every start.
+- An ID is 1 to 128 visible ASCII characters (`!` to `~`), without spaces or commas, so that it arrives unchanged as a header value.
+- Check the header on every method, unary and streaming, except `Health` and `GetInfo`, which are never checked.
+- A call without the header is not checked.
+- A call with the header runs only if every value of it is the current ID. An empty value is refused, and so are several values unless all of them are the current ID.
+- The current ID is the one in the latest `Health` answer, and only that one: once a new ID has been given, calls naming an older one are refused. When `Health` calls overlap, the answer to a call that began earlier does not replace the ID given to a call that began later.
+- A plugin that forwards to a backend, and builds its ID from the backend's, returns the same refusal itself when it notices that the backend restarted, as long as the call has done nothing.
+
+The Go SDK adds a random `instance_id` per process (a plugin that sets its own keeps it, and has to follow the form above) and checks the header before the plugin's code runs. It learns of a new ID only through `Health`, so a forwarding plugin that notices the restart of its backend earlier returns `plugin.ErrInstanceChanged()`. In a host, `client.ExpectInstance(ctx, id)` names the instance and `plugin.IsInstanceChanged(err)` recognises the refusal.
+
+meta does this for every plugin:
+
+- It sets a plugin up in the order above each time it connects, and starts again when the plugin restarts meanwhile. The health it shows is the one the plugin reports after that.
+- Every lookup, search and sync names the instance. When a restarted plugin refuses one, meta sets the plugin up again and repeats the call once. Calls that arrive meanwhile wait for the same setup.
+- A health check (once a minute) or a profile change that finds another `instance_id` sets the plugin up again too.
+- If the setup fails, the provider is reported down with the reason, nothing is sent to it, and lookups and syncs still running on an earlier connection end with an error.
+- A plugin that gives no `instance_id` works too, but meta can't tell when it restarts between two connections. It logs a warning when such a plugin is given a proxy.
+
+`Health` has to answer before the settings are sent, with a status rather than an error when they are missing.
+
+Two limits:
+
+- **Several copies of one plugin behind one address are not supported.** Each has its own ID and its own settings and profile.
+- **A plugin that takes network profiles makes no requests before the host has sent the network profile.** That includes while it answers `Health` and `GetInfo`, which come before the profile. So nothing leaves it before it has been set up.
 
 ## Sync streams
 
@@ -109,11 +145,11 @@ Errors carry a gRPC/Connect status code. The SDK's `plugin.Error` adds a retry h
 | `unimplemented` | The plugin doesn't support the call |
 | `resource_exhausted` | The provider rate-limited the plugin; retry after the hint |
 | `unavailable` | The provider can't be reached right now |
-| `failed_precondition` | The plugin isn't configured yet |
+| `failed_precondition` | The plugin isn't configured yet, or the call names another [instance](#restarts-and-instances) (reason `INSTANCE_CHANGED`) |
 
 ## Checking a plugin
 
-`sdk/conformance` runs a plugin through `GetInfo`, the settings calls, `Health`, a full `Sync`, and `Get`/`Search` where declared, and reports every rule it breaks. Use it from your plugin's tests:
+`sdk/conformance` runs a plugin through `GetInfo`, the settings calls, `Health`, a full `Sync`, and `Get`/`Search` where declared, and reports every rule it breaks. For a plugin that gives an `instance_id` it also checks the ID's form and that every method but `Health` and `GetInfo` refuses a call naming another instance (`Sync` is left out with `SkipSync`; a method the plugin doesn't declare may answer `unimplemented`). Use it from your plugin's tests:
 
 ```go
 conformance.Run(t, client.InProcess(myPlugin), conformance.Options{})

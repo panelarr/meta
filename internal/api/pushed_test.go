@@ -66,7 +66,7 @@ func TestPushedProfileReachesThePlugin(t *testing.T) {
 		np, _, err := integ.Effective(ctx, provider)
 		return np, err
 	})
-	integ.OnChange = func() { go h.PushProfiles(ctx) }
+	integ.OnChange = func() { h.ProfilesChanged(ctx) }
 	in := api.NewIntegrations(integ)
 
 	p, _ := h.Get("vpnprov")

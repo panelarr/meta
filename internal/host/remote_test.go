@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -95,30 +96,71 @@ func (s *served) Sync(ctx context.Context, req *metadatav1.SyncRequest, send plu
 	})
 }
 
-// serve runs s and returns a host connected to it.
-func serve(t *testing.T, s *served) (*host.Host, *host.Provider) {
-	t.Helper()
+// prepare fills s in: a plugin named p with one record.
+func (s *served) prepare() *served {
 	s.Fake = &plugintest.Fake{Provider: "p", UsesNetworkProfiles: true}
 	s.Entries = []*metadatav1.ProviderEntry{s.Entry("1", "First Light")}
 	s.entered, s.release = make(chan struct{}, 3), make(chan struct{})
+	return s
+}
+
+// address is where a plugin is served. Serving another one there is what a
+// host sees of a restart.
+type address struct {
+	url     string
+	handler atomic.Pointer[http.Handler]
+}
+
+func newAddress(t *testing.T) *address {
+	t.Helper()
 	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := plugin.NewHTTPServer(s, "")
+	a := &address{url: "http://" + l.Addr().String()}
+	srv := plugin.NewHTTPServer(&plugintest.Fake{}, "")
+	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { (*a.handler.Load()).ServeHTTP(w, r) })
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(func() { _ = srv.Close() })
+	return a
+}
+
+func (a *address) serve(h http.Handler)        { a.handler.Store(&h) }
+func (a *address) servePlugin(p plugin.Plugin) { a.serve(plugin.NewHandler(p, "")) }
+
+// newHost returns a host for the plugin p at a, not connected yet.
+func newHost(t *testing.T, a *address, connect bool, log io.Writer) (*host.Host, *host.Provider) {
+	t.Helper()
 	cfg := config.Default()
-	cfg.Providers = []config.Provider{{ID: "p", Remote: &config.Remote{URL: "http://" + l.Addr().String()}}}
-	h := host.New(cfg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
-	src := &profileSource{name: "vpn"}
-	h.SetProfileSource(src.get)
+	cfg.Providers = []config.Provider{{
+		ID: "p", Remote: &config.Remote{URL: a.url, Connect: connect}, Settings: map[string]any{"greeting": "hi"},
+	}}
+	h := host.New(cfg, nil, slog.New(slog.NewTextHandler(log, nil)), nil)
+	h.SetProfileSource(func(context.Context, string) (*metadatav1.NetworkProfile, error) {
+		return &metadatav1.NetworkProfile{Name: "vpn", Proxy: &metadatav1.Proxy{Url: "http://proxy.invalid:8888"}}, nil
+	})
 	t.Cleanup(h.Close)
 	p, _ := h.Get("p")
+	return h, p
+}
+
+// serve runs s and returns a host connected to it.
+func serve(t *testing.T, s *served, connect bool) (*host.Host, *host.Provider) {
+	t.Helper()
+	a := newAddress(t)
+	a.servePlugin(s.prepare())
+	h, p := newHost(t, a, connect, io.Discard)
 	if err := p.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	return h, p
+}
+
+// overBoth runs a test over both protocols meta speaks to remote plugins.
+func overBoth(t *testing.T, test func(t *testing.T, connect bool)) {
+	t.Helper()
+	t.Run("grpc", func(t *testing.T) { test(t, false) })
+	t.Run("connect", func(t *testing.T) { test(t, true) })
 }
 
 // wantEnded checks that a call was ended by the failed handover, without
@@ -180,57 +222,63 @@ func hold(t *testing.T, s *served, p *host.Provider) *calls {
 // TestFailedHandoverEndsRunningCalls: what runs on a remote plugin ends
 // when it doesn't take a change.
 func TestFailedHandoverEndsRunningCalls(t *testing.T) {
-	s := &served{}
-	h, p := serve(t, s)
-	t.Cleanup(func() { close(s.release) })
-	c := hold(t, s, p)
+	overBoth(t, func(t *testing.T, connect bool) {
+		s := &served{}
+		h, p := serve(t, s, connect)
+		t.Cleanup(func() { close(s.release) })
+		c := hold(t, s, p)
 
-	s.refuse.Store(true)
-	h.PushProfiles(context.Background())
-	await(t, "the lookup to end", c.get)
-	await(t, "the search to end", c.search)
-	await(t, "the sync to end", c.sync)
-	wantEnded(t, "lookup", c.getErr)
-	wantEnded(t, "search", c.searchErr)
-	wantEnded(t, "sync", c.syncErr)
+		s.refuse.Store(true)
+		h.PushProfiles(context.Background())
+		await(t, "the lookup to end", c.get)
+		await(t, "the search to end", c.search)
+		await(t, "the sync to end", c.sync)
+		wantEnded(t, "lookup", c.getErr)
+		wantEnded(t, "search", c.searchErr)
+		wantEnded(t, "sync", c.syncErr)
+	})
 }
 
 // TestTakenHandoverLeavesRunningCalls: a change the plugin takes doesn't
 // end what is running on it.
 func TestTakenHandoverLeavesRunningCalls(t *testing.T) {
-	s := &served{}
-	h, p := serve(t, s)
-	c := hold(t, s, p)
+	overBoth(t, func(t *testing.T, connect bool) {
+		s := &served{}
+		h, p := serve(t, s, connect)
+		c := hold(t, s, p)
 
-	h.PushProfiles(context.Background())
-	close(s.release)
-	await(t, "the lookup", c.get)
-	await(t, "the search", c.search)
-	await(t, "the sync", c.sync)
-	if c.getErr != nil || c.searchErr != nil || c.syncErr != nil || !c.finished {
-		t.Fatalf("lookup %v, search %v, sync %v (finished %v)", c.getErr, c.searchErr, c.syncErr, c.finished)
-	}
+		h.PushProfiles(context.Background())
+		close(s.release)
+		await(t, "the lookup", c.get)
+		await(t, "the search", c.search)
+		await(t, "the sync", c.sync)
+		if c.getErr != nil || c.searchErr != nil || c.syncErr != nil || !c.finished {
+			t.Fatalf("lookup %v, search %v, sync %v (finished %v)", c.getErr, c.searchErr, c.syncErr, c.finished)
+		}
+	})
 }
 
 // TestFailedHandoverStopsWaitingCalls: a call still waiting for the rate
 // limit when the plugin doesn't take a change never reaches it.
 func TestFailedHandoverStopsWaitingCalls(t *testing.T) {
-	ctx := context.Background()
-	s := &served{per: time.Second}
-	h, p := serve(t, s)
-	if _, err := p.Get(ctx, s.Ref("1")); err != nil {
-		t.Fatal(err)
-	}
+	overBoth(t, func(t *testing.T, connect bool) {
+		ctx := context.Background()
+		s := &served{per: time.Second}
+		h, p := serve(t, s, connect)
+		if _, err := p.Get(ctx, s.Ref("1")); err != nil {
+			t.Fatal(err)
+		}
 
-	var err error
-	waiting := in(func() { _, err = p.Get(ctx, s.Ref("1")) })
-	// Time to start waiting for the next turn, a second after the first.
-	time.Sleep(200 * time.Millisecond)
-	s.refuse.Store(true)
-	h.PushProfiles(ctx)
-	await(t, "the waiting lookup", waiting)
-	wantEnded(t, "lookup", err)
-	if n := s.gets.Load(); n != 1 {
-		t.Fatalf("the plugin got %d lookups", n)
-	}
+		var err error
+		waiting := in(func() { _, err = p.Get(ctx, s.Ref("1")) })
+		// Time to start waiting for the next turn, a second after the first.
+		time.Sleep(200 * time.Millisecond)
+		s.refuse.Store(true)
+		h.PushProfiles(ctx)
+		await(t, "the waiting lookup", waiting)
+		wantEnded(t, "lookup", err)
+		if n := s.gets.Load(); n != 1 {
+			t.Fatalf("the plugin got %d lookups", n)
+		}
+	})
 }
