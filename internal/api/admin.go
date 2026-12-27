@@ -253,8 +253,9 @@ func decodeOffset(tok string) (int, error) {
 	}
 	b, err := base64.RawURLEncoding.DecodeString(tok)
 	if err == nil && len(b) > 2 && string(b[:2]) == "o:" {
-		if n, err := strconv.Atoi(string(b[2:])); err == nil && n >= 0 {
-			return n, nil
+		// Offsets go into 32-bit query parameters.
+		if n, err := strconv.ParseInt(string(b[2:]), 10, 32); err == nil && n >= 0 {
+			return int(n), nil
 		}
 	}
 	return 0, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid page token"))
