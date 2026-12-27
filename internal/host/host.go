@@ -37,7 +37,7 @@ import (
 
 // pushTimeout bounds one handover of a network profile, and what comes before
 // it when a plugin is set up. Both make others wait, so one that is never
-// answered must end.
+// answered must end. A call that waits for one that fails doesn't try another.
 const pushTimeout = 30 * time.Second
 
 var (
@@ -208,7 +208,6 @@ func (p *Provider) handOverProfile(ctx context.Context) {
 	p.log.Warn("hand network profile to plugin, dropping the connection", "err", err)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.refused, p.refusal = wanted, err
 	p.distrustLocked(err)
 	p.dropLocked(c)
 	p.setHealthLocked(context.WithoutCancel(ctx), metadatav1.HealthStatus_HEALTH_STATUS_DOWN, err.Error())
@@ -222,8 +221,10 @@ func (p *Provider) signalLocked() {
 
 // distrustLocked ends the calls and syncs running on the plugin after setting
 // it up, or handing it a new profile, failed with err. Closing the connection wouldn't: a remote
-// plugin's has nothing to close.
+// plugin's has nothing to close. It is also the answer of the calls waiting
+// for the plugin.
 func (p *Provider) distrustLocked(err error) {
+	p.failed = true
 	p.distrust(err)
 	p.trust, p.distrust = context.WithCancelCause(context.Background())
 }
@@ -302,13 +303,13 @@ type Provider struct {
 	message  string
 	// wanted counts the changes of the network profiles, and sent is the
 	// count the plugin's profile was read at. While sent is behind, calls
-	// wait. refused is the count of the last handover that failed, with
-	// refusal. moved is closed, and replaced, when a call should look again.
-	wanted, sent, refused uint64
-	refusal               error
-	moved                 chan struct{}
-	limiters              map[string]*rate.Limiter
-	sems                  map[string]chan struct{}
+	// wait. moved is closed, and replaced, when a call should look again.
+	wanted, sent uint64
+	moved        chan struct{}
+	// failed says that the last setup or handover did.
+	failed   bool
+	limiters map[string]*rate.Limiter
+	sems     map[string]chan struct{}
 }
 
 // ID is the provider key.
@@ -357,7 +358,7 @@ func (p *Provider) ingestion(kind string) *metadatav1.Ingestion {
 
 // Connect makes sure the plugin is connected.
 func (p *Provider) Connect(ctx context.Context) error {
-	_, err := p.conn(ctx)
+	_, err := p.conn(ctx, p.trusted())
 	return err
 }
 
@@ -379,12 +380,34 @@ func (p *Provider) unavailable(err error) error {
 	return &UnavailableError{Provider: p.cfg.ID, Err: fmt.Errorf("%w: %w", ErrNotConnected, err)}
 }
 
-// conn returns a working client, connecting if needed.
-func (p *Provider) conn(ctx context.Context) (*connection, error) {
+// conn returns a working client, connecting if needed. since is what trusted
+// returned when the caller's call began.
+func (p *Provider) conn(ctx, since context.Context) (*connection, error) {
 	if c := p.current(); c != nil {
 		return c, nil
 	}
-	return p.connect(ctx)
+	return p.connect(ctx, since)
+}
+
+// trusted is what a call that begins now runs under: it ends with the next
+// setup or handover that fails.
+func (p *Provider) trusted() context.Context {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.trust
+}
+
+// missed is the answer to a call that began under since and now needs a
+// connection: the failure of a setup or handover it has waited through. It is
+// nil when there was none, or the plugin has been set up again after it.
+func (p *Provider) missed(since context.Context) error {
+	p.mu.Lock()
+	failed := p.failed
+	p.mu.Unlock()
+	if !failed {
+		return nil
+	}
+	return p.ended(since)
 }
 
 // current is the connection, nil when there is none.
@@ -394,11 +417,19 @@ func (p *Provider) current() *connection {
 	return p.client
 }
 
-func (p *Provider) connect(ctx context.Context) (*connection, error) {
+// connect sets the plugin up, unless the call has its answer already.
+func (p *Provider) connect(ctx, since context.Context) (*connection, error) {
+	// Asked before waiting for link, which another setup may hold by now.
+	if err := p.missed(since); err != nil {
+		return nil, err
+	}
 	p.link.Lock()
 	defer p.link.Unlock()
 	if c := p.current(); c != nil {
 		return c, nil
+	}
+	if err := p.missed(since); err != nil {
+		return nil, err
 	}
 	return p.connectLinked(ctx)
 }
@@ -427,7 +458,7 @@ func (p *Provider) connectLinked(ctx context.Context) (*connection, error) {
 		return nil, p.setupFailed(ctx, err)
 	}
 	p.mu.Lock()
-	p.client, p.sent = c, wanted
+	p.client, p.sent, p.failed = c, wanted, false
 	p.setHealthLocked(ctx, h.GetStatus(), h.GetMessage())
 	info := p.info
 	p.mu.Unlock()
@@ -668,7 +699,8 @@ func (p *Provider) Probe(ctx context.Context) error {
 // its connection dropped, so the next call reconnects. One that was restarted
 // is set up again right away.
 func (p *Provider) checkHealth(ctx context.Context, timeout time.Duration) error {
-	c, err := p.conn(ctx)
+	since := p.trusted()
+	c, err := p.conn(ctx, since)
 	if err != nil {
 		return err
 	}
@@ -687,7 +719,7 @@ func (p *Provider) checkHealth(ctx context.Context, timeout time.Duration) error
 	restarted, err := p.recordHealth(ctx, c, h, err)
 	if restarted {
 		p.restarted(c)
-		_, err = p.connect(ctx)
+		_, err = p.connect(ctx, since)
 	}
 	return err
 }
@@ -742,7 +774,7 @@ func (p *Provider) dropLocked(c *connection) {
 func (p *Provider) watch(ctx context.Context, interval time.Duration) {
 	backoff := time.Second
 	for {
-		if _, err := p.conn(ctx); err != nil {
+		if _, err := p.conn(ctx, p.trusted()); err != nil {
 			p.log.Warn("plugin not reachable, will retry", "err", err, "in", backoff)
 			select {
 			case <-ctx.Done():
@@ -780,8 +812,11 @@ func (p *Provider) buildLimits(info *metadatav1.PluginInfo) {
 }
 
 // acquire waits for the limits of kind and operation and returns a
-// release function for the concurrency slot.
-func (p *Provider) acquire(ctx context.Context, kind, op string) (func(), error) {
+// release function for the concurrency slot, and since for what follows. A
+// setup or handover that fails while the call waits for the rate limit isn't
+// its answer: the plugin may work again by its turn. One that failed during
+// the wait for a slot still is, so that such a call doesn't start over.
+func (p *Provider) acquire(ctx, since context.Context, kind, op string) (func(), context.Context, error) {
 	p.mu.Lock()
 	lims := []*rate.Limiter{p.limiters[kind+"/"+op], p.limiters[kind+"/*"]}
 	sem := p.sems[kind]
@@ -790,24 +825,32 @@ func (p *Provider) acquire(ctx context.Context, kind, op string) (func(), error)
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 	}
+	waitedThrough := since.Err() != nil
 	release := func() {
 		if sem != nil {
 			<-sem
 		}
 	}
+	waited := false
 	for _, l := range lims {
-		if l == nil {
+		if l == nil || l.Allow() {
 			continue
 		}
+		waited = true
 		if err := l.Wait(ctx); err != nil {
 			release()
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return release, nil
+	// Only after a real wait: a failure can arrive just as the slot does,
+	// and it stays the call's answer.
+	if waited && !waitedThrough {
+		since = p.trusted()
+	}
+	return release, since, nil
 }
 
 // call is one request to the plugin that may run.
@@ -824,8 +867,10 @@ type call struct {
 // any wait for the limits: one taken before may have been dropped since,
 // and a new one gets the profile first. While the network profiles have
 // changed and the plugin doesn't have its new one yet, the call waits, at
-// most as long as a handover may take. Call done when the call is over.
-func (p *Provider) admit(ctx context.Context) (call, error) {
+// most as long as a handover may take. A setup or handover that fails after
+// since was taken, while the call waits, is its answer. Call done when the
+// call is over.
+func (p *Provider) admit(ctx, since context.Context) (call, error) {
 	var timeout <-chan time.Time
 	for {
 		p.mu.Lock()
@@ -833,7 +878,7 @@ func (p *Provider) admit(ctx context.Context) (call, error) {
 		outdated := p.sent < wanted && declaresNetworkProfile(p.info)
 		p.mu.Unlock()
 		if c == nil {
-			if _, err := p.connect(ctx); err != nil {
+			if _, err := p.connect(ctx, since); err != nil {
 				return call{}, err
 			}
 			continue
@@ -858,23 +903,15 @@ func (p *Provider) admit(ctx context.Context) (call, error) {
 		case <-timeout:
 			return call{}, p.unavailable(errors.New("the plugin hasn't taken its new network profile yet"))
 		}
-		// A handover that failed while this call waited is its answer: don't
-		// make the call try another one.
-		p.mu.Lock()
-		refused, refusal := p.refused >= wanted, p.refusal
-		p.mu.Unlock()
-		if refused {
-			return call{}, p.unavailable(errors.New(refusal.Error()))
-		}
 	}
 }
 
 // onPlugin runs f, one request to the plugin, once admitted. A plugin that
 // was restarted since it was set up refuses it before doing anything: it is
 // then set up again and f runs a second time, but not a third.
-func (p *Provider) onPlugin(ctx context.Context, f func(call) error) error {
+func (p *Provider) onPlugin(ctx, since context.Context, f func(call) error) error {
 	for again := false; ; again = true {
-		c, err := p.admit(ctx)
+		c, err := p.admit(ctx, since)
 		if err != nil {
 			return err
 		}
@@ -930,7 +967,7 @@ func (p *Provider) KnownLookup() (can, known bool) {
 
 // CanLookup reports whether the plugin supports on-demand lookups.
 func (p *Provider) CanLookup(ctx context.Context) bool {
-	if _, err := p.conn(ctx); err != nil {
+	if _, err := p.conn(ctx, p.trusted()); err != nil {
 		return false
 	}
 	return p.lookupKind() != ""
@@ -939,20 +976,21 @@ func (p *Provider) CanLookup(ctx context.Context) bool {
 // Get fetches one record through the plugin's lookup, within its limits.
 func (p *Provider) Get(ctx context.Context, ref *metadatav1.ExternalId) (*metadatav1.ProviderEntry, error) {
 	// Connected, the plugin says what it supports.
-	if _, err := p.conn(ctx); err != nil {
+	since := p.trusted()
+	if _, err := p.conn(ctx, since); err != nil {
 		return nil, err
 	}
 	kind := p.lookupKind()
 	if kind == "" {
 		return nil, plugin.ErrUnimplemented("lookup")
 	}
-	release, err := p.acquire(ctx, kind, "get")
+	release, since, err := p.acquire(ctx, since, kind, "get")
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 	var e *metadatav1.ProviderEntry
-	err = p.onPlugin(ctx, func(c call) error {
+	err = p.onPlugin(ctx, since, func(c call) error {
 		defer c.done()
 		start := time.Now()
 		var err error
@@ -966,20 +1004,21 @@ func (p *Provider) Get(ctx context.Context, ref *metadatav1.ExternalId) (*metada
 
 // Search searches through the plugin's lookup, within its limits.
 func (p *Provider) Search(ctx context.Context, req *metadatav1.SearchRequest) (*metadatav1.SearchResponse, error) {
-	if _, err := p.conn(ctx); err != nil {
+	since := p.trusted()
+	if _, err := p.conn(ctx, since); err != nil {
 		return nil, err
 	}
 	kind := p.lookupKind()
 	if kind == "" {
 		return nil, plugin.ErrUnimplemented("lookup")
 	}
-	release, err := p.acquire(ctx, kind, "search")
+	release, since, err := p.acquire(ctx, since, kind, "search")
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 	var res *metadatav1.SearchResponse
-	err = p.onPlugin(ctx, func(c call) error {
+	err = p.onPlugin(ctx, since, func(c call) error {
 		defer c.done()
 		start := time.Now()
 		var err error
@@ -995,19 +1034,20 @@ func (p *Provider) Search(ctx context.Context, req *metadatav1.SearchRequest) (*
 // event. Call release when the stream is done. A failed setup or handover ends
 // the stream with an error.
 func (p *Provider) Sync(ctx context.Context, req *metadatav1.SyncRequest) (client.SyncStream, func(), error) {
-	if _, err := p.conn(ctx); err != nil {
+	since := p.trusted()
+	if _, err := p.conn(ctx, since); err != nil {
 		return nil, nil, err
 	}
 	if !p.Supports(req.GetKind()) {
 		return nil, nil, plugin.Errorf(plugin.CodeFailedPrecondition, "provider %s does not support %q syncs", p.cfg.ID, req.GetKind())
 	}
-	release, err := p.acquire(ctx, req.GetKind(), "sync")
+	release, since, err := p.acquire(ctx, since, req.GetKind(), "sync")
 	if err != nil {
 		return nil, nil, err
 	}
 	var stream *trustedStream
 	done := release
-	err = p.onPlugin(ctx, func(c call) error {
+	err = p.onPlugin(ctx, since, func(c call) error {
 		start := time.Now()
 		s, err := c.client.Sync(c.ctx, req)
 		err = p.outcome(c, err)
