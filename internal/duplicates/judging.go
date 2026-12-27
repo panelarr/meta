@@ -53,7 +53,8 @@ type JudgeReport struct {
 	Cached int64
 	Failed int64
 	// Refused pairs are ones the model declined to rate. They keep no
-	// verdict and are not part of Failed.
+	// verdict, aren't asked about again while unchanged, and are not part of
+	// Failed.
 	Refused int64
 	Tokens  int64
 	// Stopped says why the round stopped early, if it did.
@@ -69,9 +70,10 @@ type JudgeReport struct {
 func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptions, progress func(done, total int64, rep JudgeReport), note func(level, msg, ref string)) (JudgeReport, error) {
 	opts.defaults()
 	var rep JudgeReport
-	rows, err := pool.Query(ctx, `SELECT id, entry_a, entry_b, pair_hash FROM duplicate_candidates
+	rows, err := pool.Query(ctx, `SELECT id, entry_a, entry_b, pair_hash FROM duplicate_candidates c
 		WHERE status = 'open' AND verdict IS NULL AND score >= $1
-		ORDER BY score DESC, id LIMIT $2`, opts.MinScore, opts.MaxPairs)
+			AND NOT EXISTS (SELECT 1 FROM duplicate_refusals r WHERE r.pair_hash = c.pair_hash AND r.judge = $3)
+		ORDER BY score DESC, id LIMIT $2`, opts.MinScore, opts.MaxPairs, j.Key())
 	if err != nil {
 		return rep, err
 	}
@@ -135,6 +137,10 @@ func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptio
 			// The judge works: this also ends a row of failures. Otherwise
 			// the best pairs, if refused, would stop every round at them.
 			if errors.Is(err, ErrRefused) {
+				if _, err := pool.Exec(ctx, `INSERT INTO duplicate_refusals (pair_hash, judge) VALUES ($1, $2)
+					ON CONFLICT DO NOTHING`, c.hash, j.Key()); err != nil {
+					return rep, err
+				}
 				rep.Refused++
 				failures = 0
 				continue
