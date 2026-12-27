@@ -494,6 +494,23 @@ components:
           title: note
       title: DuplicatePair
       additionalProperties: false
+    panelarr.meta.v1.DuplicateRatingFilter:
+      type: object
+      properties:
+        maxContentRating:
+          allOf:
+            - $ref: '#/components/schemas/panelarr.metadata.v1.ContentRating'
+          title: max_content_rating
+          description: |-
+            The highest content rating. UNSPECIFIED: no limit. UNKNOWN is not a
+             limit and is refused.
+        hideUnrated:
+          type: boolean
+          title: hide_unrated
+          description: Also leave out entries without a known content rating.
+      title: DuplicateRatingFilter
+      additionalProperties: false
+      description: Which entries' pairs are shown, rated and merged.
     panelarr.meta.v1.DuplicateSignals:
       type: object
       properties:
@@ -947,6 +964,19 @@ components:
           title: settings
       title: GetDecisionJudgeResponse
       additionalProperties: false
+    panelarr.meta.v1.GetDuplicateRatingFilterRequest:
+      type: object
+      title: GetDuplicateRatingFilterRequest
+      additionalProperties: false
+    panelarr.meta.v1.GetDuplicateRatingFilterResponse:
+      type: object
+      properties:
+        filter:
+          allOf:
+            - $ref: '#/components/schemas/panelarr.meta.v1.DuplicateRatingFilter'
+          title: filter
+      title: GetDuplicateRatingFilterResponse
+      additionalProperties: false
     panelarr.meta.v1.GetDuplicateRequest:
       type: object
       properties:
@@ -1373,6 +1403,11 @@ components:
         pageToken:
           type: string
           title: page_token
+        ratingFilter:
+          allOf:
+            - $ref: '#/components/schemas/panelarr.meta.v1.DuplicateRatingFilter'
+          title: rating_filter
+          description: Used instead of the stored filter when set.
       title: ListDuplicatesRequest
       additionalProperties: false
     panelarr.meta.v1.ListDuplicatesResponse:
@@ -1390,6 +1425,12 @@ components:
           type: string
           title: total_size
           format: int64
+          description: Pairs that match the request and pass the rating filter.
+        filteredSize:
+          type: string
+          title: filtered_size
+          format: int64
+          description: Pairs that match the request but the rating filter leaves out.
       title: ListDuplicatesResponse
       additionalProperties: false
     panelarr.meta.v1.ListJobRunsRequest:
@@ -2259,6 +2300,24 @@ components:
     panelarr.meta.v1.SetDefaultProfileResponse:
       type: object
       title: SetDefaultProfileResponse
+      additionalProperties: false
+    panelarr.meta.v1.SetDuplicateRatingFilterRequest:
+      type: object
+      properties:
+        filter:
+          allOf:
+            - $ref: '#/components/schemas/panelarr.meta.v1.DuplicateRatingFilter'
+          title: filter
+      title: SetDuplicateRatingFilterRequest
+      additionalProperties: false
+    panelarr.meta.v1.SetDuplicateRatingFilterResponse:
+      type: object
+      properties:
+        filter:
+          allOf:
+            - $ref: '#/components/schemas/panelarr.meta.v1.DuplicateRatingFilter'
+          title: filter
+      title: SetDuplicateRatingFilterResponse
       additionalProperties: false
     panelarr.meta.v1.SetPushedProfileRequest:
       type: object
@@ -4292,6 +4351,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/panelarr.meta.v1.SetDefaultProfileResponse'
+  /v1/admin/duplicate-rating-filter:
+    get:
+      tags:
+        - MetaDuplicatesService
+      summary: GetDuplicateRatingFilter
+      description: GetDuplicateRatingFilter returns the stored rating filter.
+      operationId: MetaDuplicatesService_GetDuplicateRatingFilter
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/panelarr.meta.v1.GetDuplicateRatingFilterResponse'
+    put:
+      tags:
+        - MetaDuplicatesService
+      summary: SetDuplicateRatingFilter
+      description: |-
+        SetDuplicateRatingFilter stores the rating filter. ListDuplicates uses
+         it unless a request brings its own, and the duplicates and
+         merge_duplicates jobs always do: pairs it leaves out are neither sent to
+         the decision model nor merged. An empty filter leaves out nothing.
+      operationId: MetaDuplicatesService_SetDuplicateRatingFilter
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/panelarr.meta.v1.SetDuplicateRatingFilterRequest'
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/panelarr.meta.v1.SetDuplicateRatingFilterResponse'
   /v1/admin/duplicates:
     get:
       tags:
@@ -4333,6 +4429,21 @@ paths:
           schema:
             type: string
             title: page_token
+        - name: ratingFilter.maxContentRating
+          in: query
+          description: |-
+            The highest content rating. UNSPECIFIED: no limit. UNKNOWN is not a
+             limit and is refused.
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/panelarr.metadata.v1.ContentRating'
+            title: max_content_rating
+        - name: ratingFilter.hideUnrated
+          in: query
+          description: Also leave out entries without a known content rating.
+          schema:
+            type: boolean
+            title: hide_unrated
       responses:
         "200":
           description: Success
@@ -5529,6 +5640,9 @@ tags:
        aren't linked, and lets a curator confirm (merge) or dismiss each pair.
        Pairs are found by the "duplicates" job (MetaJobsService) and optionally
        rated by a decision model. Nothing merges without a curator. Admin scope.
+
+       A rating filter leaves out pairs with an entry above a content rating, on
+       either side. It deletes nothing: without it the pairs are back.
   - name: MetaIntegrationsService
     description: |-
       MetaIntegrationsService manages the network settings metadata plugins use:

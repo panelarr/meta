@@ -148,7 +148,12 @@ func (s *Service) MergeRated(ctx context.Context, opts MergeOptions, progress fu
 	if opts.MinSame < 50 || opts.MinSame > 100 {
 		return rep, fmt.Errorf("%w: min_same must be 50..100", jobs.ErrInvalidParam)
 	}
-	groups, err := s.ratedGroups(ctx, opts.MinSame, &rep)
+	filter, err := s.RatingFilter(ctx)
+	if err != nil {
+		return rep, err
+	}
+	noteRatingFilter(filter, note)
+	groups, err := s.ratedGroups(ctx, opts.MinSame, filter.Ratings(), &rep)
 	if err != nil {
 		return rep, err
 	}
@@ -221,10 +226,14 @@ func (s *Service) expect(ctx context.Context, groups []*group, opts MergeOptions
 	return left, nil
 }
 
-// ratedGroups finds the qualifying pairs and groups them.
-func (s *Service) ratedGroups(ctx context.Context, minSame int64, rep *MergeReport) ([]*group, error) {
-	rows, err := s.st.Pool.Query(ctx, `SELECT id, entry_a, entry_b, pair_hash, verdict FROM duplicate_candidates
-		WHERE status = 'open' AND verdict IS NOT NULL ORDER BY id`)
+// ratedGroups finds the qualifying pairs and groups them. Pairs with an entry
+// outside ratings, when it isn't empty, are not looked at.
+func (s *Service) ratedGroups(ctx context.Context, minSame int64, ratings []string, rep *MergeReport) ([]*group, error) {
+	rows, err := s.st.Pool.Query(ctx, `SELECT id, entry_a, entry_b, pair_hash, verdict FROM duplicate_candidates c
+		WHERE status = 'open' AND verdict IS NOT NULL
+			AND (cardinality($1::text[]) = 0 OR NOT EXISTS (SELECT 1 FROM entries e
+				WHERE e.id IN (c.entry_a, c.entry_b) AND e.content_rating <> ALL($1::text[])))
+		ORDER BY id`, ratings)
 	if err != nil {
 		return nil, err
 	}

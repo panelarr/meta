@@ -64,6 +64,7 @@ export function DuplicatesPage() {
   });
   const list = (pairs.data?.pages ?? []).flatMap((p) => p.pairs ?? []);
   const total = Number(pairs.data?.pages[0]?.totalSize ?? 0);
+  const filtered = Number(pairs.data?.pages[0]?.filteredSize ?? 0);
   const findNow = useMutation({
     mutationFn: () =>
       unwrap(api.POST("/v1/admin/jobs/{jobId}:run", { params: { path: { jobId: "duplicates" } }, body: {} })),
@@ -115,6 +116,12 @@ export function DuplicatesPage() {
         </label>
         <span className="muted small">{pairs.data ? `${total.toLocaleString()} pairs` : ""}</span>
       </div>
+      {filtered > 0 ? (
+        <p className="muted small">
+          {filtered === 1 ? "1 pair is" : `${filtered.toLocaleString()} pairs are`} above the content limit and left
+          out.
+        </p>
+      ) : null}
       {pairs.isPending ? <Loading /> : null}
       <ErrorBox error={pairs.error} onRetry={() => pairs.refetch()} />
       {pairs.data && list.length === 0 ? (

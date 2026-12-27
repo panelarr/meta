@@ -50,6 +50,12 @@ const (
 	// MetaDuplicatesServiceReopenDuplicateProcedure is the fully-qualified name of the
 	// MetaDuplicatesService's ReopenDuplicate RPC.
 	MetaDuplicatesServiceReopenDuplicateProcedure = "/panelarr.meta.v1.MetaDuplicatesService/ReopenDuplicate"
+	// MetaDuplicatesServiceGetDuplicateRatingFilterProcedure is the fully-qualified name of the
+	// MetaDuplicatesService's GetDuplicateRatingFilter RPC.
+	MetaDuplicatesServiceGetDuplicateRatingFilterProcedure = "/panelarr.meta.v1.MetaDuplicatesService/GetDuplicateRatingFilter"
+	// MetaDuplicatesServiceSetDuplicateRatingFilterProcedure is the fully-qualified name of the
+	// MetaDuplicatesService's SetDuplicateRatingFilter RPC.
+	MetaDuplicatesServiceSetDuplicateRatingFilterProcedure = "/panelarr.meta.v1.MetaDuplicatesService/SetDuplicateRatingFilter"
 	// MetaDuplicatesServiceGetDecisionJudgeProcedure is the fully-qualified name of the
 	// MetaDuplicatesService's GetDecisionJudge RPC.
 	MetaDuplicatesServiceGetDecisionJudgeProcedure = "/panelarr.meta.v1.MetaDuplicatesService/GetDecisionJudge"
@@ -78,6 +84,13 @@ type MetaDuplicatesServiceClient interface {
 	DismissDuplicate(context.Context, *connect.Request[v1.DismissDuplicateRequest]) (*connect.Response[v1.DismissDuplicateResponse], error)
 	// ReopenDuplicate takes back a dismissal.
 	ReopenDuplicate(context.Context, *connect.Request[v1.ReopenDuplicateRequest]) (*connect.Response[v1.ReopenDuplicateResponse], error)
+	// GetDuplicateRatingFilter returns the stored rating filter.
+	GetDuplicateRatingFilter(context.Context, *connect.Request[v1.GetDuplicateRatingFilterRequest]) (*connect.Response[v1.GetDuplicateRatingFilterResponse], error)
+	// SetDuplicateRatingFilter stores the rating filter. ListDuplicates uses
+	// it unless a request brings its own, and the duplicates and
+	// merge_duplicates jobs always do: pairs it leaves out are neither sent to
+	// the decision model nor merged. An empty filter leaves out nothing.
+	SetDuplicateRatingFilter(context.Context, *connect.Request[v1.SetDuplicateRatingFilterRequest]) (*connect.Response[v1.SetDuplicateRatingFilterResponse], error)
 	// GetDecisionJudge returns the decision model settings in force. The API
 	// key is never returned.
 	GetDecisionJudge(context.Context, *connect.Request[v1.GetDecisionJudgeRequest]) (*connect.Response[v1.GetDecisionJudgeResponse], error)
@@ -134,6 +147,18 @@ func NewMetaDuplicatesServiceClient(httpClient connect.HTTPClient, baseURL strin
 			connect.WithSchema(metaDuplicatesServiceMethods.ByName("ReopenDuplicate")),
 			connect.WithClientOptions(opts...),
 		),
+		getDuplicateRatingFilter: connect.NewClient[v1.GetDuplicateRatingFilterRequest, v1.GetDuplicateRatingFilterResponse](
+			httpClient,
+			baseURL+MetaDuplicatesServiceGetDuplicateRatingFilterProcedure,
+			connect.WithSchema(metaDuplicatesServiceMethods.ByName("GetDuplicateRatingFilter")),
+			connect.WithClientOptions(opts...),
+		),
+		setDuplicateRatingFilter: connect.NewClient[v1.SetDuplicateRatingFilterRequest, v1.SetDuplicateRatingFilterResponse](
+			httpClient,
+			baseURL+MetaDuplicatesServiceSetDuplicateRatingFilterProcedure,
+			connect.WithSchema(metaDuplicatesServiceMethods.ByName("SetDuplicateRatingFilter")),
+			connect.WithClientOptions(opts...),
+		),
 		getDecisionJudge: connect.NewClient[v1.GetDecisionJudgeRequest, v1.GetDecisionJudgeResponse](
 			httpClient,
 			baseURL+MetaDuplicatesServiceGetDecisionJudgeProcedure,
@@ -163,15 +188,17 @@ func NewMetaDuplicatesServiceClient(httpClient connect.HTTPClient, baseURL strin
 
 // metaDuplicatesServiceClient implements MetaDuplicatesServiceClient.
 type metaDuplicatesServiceClient struct {
-	listDuplicates     *connect.Client[v1.ListDuplicatesRequest, v1.ListDuplicatesResponse]
-	getDuplicate       *connect.Client[v1.GetDuplicateRequest, v1.GetDuplicateResponse]
-	confirmDuplicate   *connect.Client[v1.ConfirmDuplicateRequest, v1.ConfirmDuplicateResponse]
-	dismissDuplicate   *connect.Client[v1.DismissDuplicateRequest, v1.DismissDuplicateResponse]
-	reopenDuplicate    *connect.Client[v1.ReopenDuplicateRequest, v1.ReopenDuplicateResponse]
-	getDecisionJudge   *connect.Client[v1.GetDecisionJudgeRequest, v1.GetDecisionJudgeResponse]
-	putDecisionJudge   *connect.Client[v1.PutDecisionJudgeRequest, v1.PutDecisionJudgeResponse]
-	testDecisionJudge  *connect.Client[v1.TestDecisionJudgeRequest, v1.TestDecisionJudgeResponse]
-	resetDecisionJudge *connect.Client[v1.ResetDecisionJudgeRequest, v1.ResetDecisionJudgeResponse]
+	listDuplicates           *connect.Client[v1.ListDuplicatesRequest, v1.ListDuplicatesResponse]
+	getDuplicate             *connect.Client[v1.GetDuplicateRequest, v1.GetDuplicateResponse]
+	confirmDuplicate         *connect.Client[v1.ConfirmDuplicateRequest, v1.ConfirmDuplicateResponse]
+	dismissDuplicate         *connect.Client[v1.DismissDuplicateRequest, v1.DismissDuplicateResponse]
+	reopenDuplicate          *connect.Client[v1.ReopenDuplicateRequest, v1.ReopenDuplicateResponse]
+	getDuplicateRatingFilter *connect.Client[v1.GetDuplicateRatingFilterRequest, v1.GetDuplicateRatingFilterResponse]
+	setDuplicateRatingFilter *connect.Client[v1.SetDuplicateRatingFilterRequest, v1.SetDuplicateRatingFilterResponse]
+	getDecisionJudge         *connect.Client[v1.GetDecisionJudgeRequest, v1.GetDecisionJudgeResponse]
+	putDecisionJudge         *connect.Client[v1.PutDecisionJudgeRequest, v1.PutDecisionJudgeResponse]
+	testDecisionJudge        *connect.Client[v1.TestDecisionJudgeRequest, v1.TestDecisionJudgeResponse]
+	resetDecisionJudge       *connect.Client[v1.ResetDecisionJudgeRequest, v1.ResetDecisionJudgeResponse]
 }
 
 // ListDuplicates calls panelarr.meta.v1.MetaDuplicatesService.ListDuplicates.
@@ -197,6 +224,16 @@ func (c *metaDuplicatesServiceClient) DismissDuplicate(ctx context.Context, req 
 // ReopenDuplicate calls panelarr.meta.v1.MetaDuplicatesService.ReopenDuplicate.
 func (c *metaDuplicatesServiceClient) ReopenDuplicate(ctx context.Context, req *connect.Request[v1.ReopenDuplicateRequest]) (*connect.Response[v1.ReopenDuplicateResponse], error) {
 	return c.reopenDuplicate.CallUnary(ctx, req)
+}
+
+// GetDuplicateRatingFilter calls panelarr.meta.v1.MetaDuplicatesService.GetDuplicateRatingFilter.
+func (c *metaDuplicatesServiceClient) GetDuplicateRatingFilter(ctx context.Context, req *connect.Request[v1.GetDuplicateRatingFilterRequest]) (*connect.Response[v1.GetDuplicateRatingFilterResponse], error) {
+	return c.getDuplicateRatingFilter.CallUnary(ctx, req)
+}
+
+// SetDuplicateRatingFilter calls panelarr.meta.v1.MetaDuplicatesService.SetDuplicateRatingFilter.
+func (c *metaDuplicatesServiceClient) SetDuplicateRatingFilter(ctx context.Context, req *connect.Request[v1.SetDuplicateRatingFilterRequest]) (*connect.Response[v1.SetDuplicateRatingFilterResponse], error) {
+	return c.setDuplicateRatingFilter.CallUnary(ctx, req)
 }
 
 // GetDecisionJudge calls panelarr.meta.v1.MetaDuplicatesService.GetDecisionJudge.
@@ -234,6 +271,13 @@ type MetaDuplicatesServiceHandler interface {
 	DismissDuplicate(context.Context, *connect.Request[v1.DismissDuplicateRequest]) (*connect.Response[v1.DismissDuplicateResponse], error)
 	// ReopenDuplicate takes back a dismissal.
 	ReopenDuplicate(context.Context, *connect.Request[v1.ReopenDuplicateRequest]) (*connect.Response[v1.ReopenDuplicateResponse], error)
+	// GetDuplicateRatingFilter returns the stored rating filter.
+	GetDuplicateRatingFilter(context.Context, *connect.Request[v1.GetDuplicateRatingFilterRequest]) (*connect.Response[v1.GetDuplicateRatingFilterResponse], error)
+	// SetDuplicateRatingFilter stores the rating filter. ListDuplicates uses
+	// it unless a request brings its own, and the duplicates and
+	// merge_duplicates jobs always do: pairs it leaves out are neither sent to
+	// the decision model nor merged. An empty filter leaves out nothing.
+	SetDuplicateRatingFilter(context.Context, *connect.Request[v1.SetDuplicateRatingFilterRequest]) (*connect.Response[v1.SetDuplicateRatingFilterResponse], error)
 	// GetDecisionJudge returns the decision model settings in force. The API
 	// key is never returned.
 	GetDecisionJudge(context.Context, *connect.Request[v1.GetDecisionJudgeRequest]) (*connect.Response[v1.GetDecisionJudgeResponse], error)
@@ -286,6 +330,18 @@ func NewMetaDuplicatesServiceHandler(svc MetaDuplicatesServiceHandler, opts ...c
 		connect.WithSchema(metaDuplicatesServiceMethods.ByName("ReopenDuplicate")),
 		connect.WithHandlerOptions(opts...),
 	)
+	metaDuplicatesServiceGetDuplicateRatingFilterHandler := connect.NewUnaryHandler(
+		MetaDuplicatesServiceGetDuplicateRatingFilterProcedure,
+		svc.GetDuplicateRatingFilter,
+		connect.WithSchema(metaDuplicatesServiceMethods.ByName("GetDuplicateRatingFilter")),
+		connect.WithHandlerOptions(opts...),
+	)
+	metaDuplicatesServiceSetDuplicateRatingFilterHandler := connect.NewUnaryHandler(
+		MetaDuplicatesServiceSetDuplicateRatingFilterProcedure,
+		svc.SetDuplicateRatingFilter,
+		connect.WithSchema(metaDuplicatesServiceMethods.ByName("SetDuplicateRatingFilter")),
+		connect.WithHandlerOptions(opts...),
+	)
 	metaDuplicatesServiceGetDecisionJudgeHandler := connect.NewUnaryHandler(
 		MetaDuplicatesServiceGetDecisionJudgeProcedure,
 		svc.GetDecisionJudge,
@@ -322,6 +378,10 @@ func NewMetaDuplicatesServiceHandler(svc MetaDuplicatesServiceHandler, opts ...c
 			metaDuplicatesServiceDismissDuplicateHandler.ServeHTTP(w, r)
 		case MetaDuplicatesServiceReopenDuplicateProcedure:
 			metaDuplicatesServiceReopenDuplicateHandler.ServeHTTP(w, r)
+		case MetaDuplicatesServiceGetDuplicateRatingFilterProcedure:
+			metaDuplicatesServiceGetDuplicateRatingFilterHandler.ServeHTTP(w, r)
+		case MetaDuplicatesServiceSetDuplicateRatingFilterProcedure:
+			metaDuplicatesServiceSetDuplicateRatingFilterHandler.ServeHTTP(w, r)
 		case MetaDuplicatesServiceGetDecisionJudgeProcedure:
 			metaDuplicatesServiceGetDecisionJudgeHandler.ServeHTTP(w, r)
 		case MetaDuplicatesServicePutDecisionJudgeProcedure:
@@ -357,6 +417,14 @@ func (UnimplementedMetaDuplicatesServiceHandler) DismissDuplicate(context.Contex
 
 func (UnimplementedMetaDuplicatesServiceHandler) ReopenDuplicate(context.Context, *connect.Request[v1.ReopenDuplicateRequest]) (*connect.Response[v1.ReopenDuplicateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("panelarr.meta.v1.MetaDuplicatesService.ReopenDuplicate is not implemented"))
+}
+
+func (UnimplementedMetaDuplicatesServiceHandler) GetDuplicateRatingFilter(context.Context, *connect.Request[v1.GetDuplicateRatingFilterRequest]) (*connect.Response[v1.GetDuplicateRatingFilterResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("panelarr.meta.v1.MetaDuplicatesService.GetDuplicateRatingFilter is not implemented"))
+}
+
+func (UnimplementedMetaDuplicatesServiceHandler) SetDuplicateRatingFilter(context.Context, *connect.Request[v1.SetDuplicateRatingFilterRequest]) (*connect.Response[v1.SetDuplicateRatingFilterResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("panelarr.meta.v1.MetaDuplicatesService.SetDuplicateRatingFilter is not implemented"))
 }
 
 func (UnimplementedMetaDuplicatesServiceHandler) GetDecisionJudge(context.Context, *connect.Request[v1.GetDecisionJudgeRequest]) (*connect.Response[v1.GetDecisionJudgeResponse], error) {

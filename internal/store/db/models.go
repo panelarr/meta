@@ -61,6 +61,19 @@ type DuplicateCandidate struct {
 	Note      string
 }
 
+type DuplicateRatingFilter struct {
+	ID               int32
+	MaxContentRating string
+	HideUnrated      bool
+	UpdatedAt        time.Time
+}
+
+type DuplicateRefusal struct {
+	PairHash  []byte
+	Judge     string
+	CreatedAt time.Time
+}
+
 type DuplicateVerdict struct {
 	PairHash  []byte
 	Judge     string

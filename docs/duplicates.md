@@ -29,6 +29,17 @@ A pair a curator confirmed or dismissed is never changed by later runs. Open pai
 
 **Duplicates** in the admin lists open pairs side by side: covers, titles, type, year, language, genres and sources, with the score and what it is made of. **Confirm** merges the two into one entry: choose the one that stays; every provider record of the other moves over (even of a provider the first already has), the other is retired, and its ID redirects, so links and lookups keep working. Titles of both records stay on the entry. **Dismiss** keeps them apart for good; **Reopen** takes a dismissal back.
 
+## Rating filter
+
+A server in front of meta can keep pairs above a content rating out of sight. `SetDuplicateRatingFilter` stores the highest rating (`safe`, `suggestive`, `erotic` or `pornographic`; none by default) and whether to leave out entries without a known rating. A pair is left out when **either** of its entries is outside the filter:
+
+- `ListDuplicates` doesn't return it; `total_size` doesn't count it and `filtered_size` does. A request may bring its own `rating_filter`, used instead of the stored one.
+- The duplicates job doesn't send it to the decision model, and merge_duplicates doesn't merge it. The duplicates job still compares and keeps such pairs, so lifting the limit brings them back without a full run. Nothing is deleted.
+
+`GetDuplicate`, **Confirm** and **Dismiss** by a pair's ID are not filtered: the server in front decides who may use them. Merging other pairs can still make a left-out pair moot, as any merge does.
+
+meta holds a copy of a setting that belongs to whoever set it. If meta can't be reached when the setting changes, it keeps the old filter until that server sends it again, and scheduled runs use the old one until then.
+
 ## Decision model (optional)
 
 After each run, a decision model can rate the best open pairs (score at least `duplicates.judge.min_score`, 0.7): the probability that the two are the same work, and whether they are the same work, related works (sequel, spin-off, adaptation) or different. Decision models answer with probabilities, not written reasons. Three APIs are supported:

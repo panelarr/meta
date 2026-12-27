@@ -29,6 +29,9 @@ type JudgeOptions struct {
 	MaxTokens int64
 	// Covers sends cover images to judges that take them.
 	Covers bool
+	// Ratings, when not empty, are the content ratings both entries of a
+	// pair must have: others aren't sent.
+	Ratings []string
 }
 
 func (o *JudgeOptions) defaults() {
@@ -73,7 +76,9 @@ func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptio
 	rows, err := pool.Query(ctx, `SELECT id, entry_a, entry_b, pair_hash FROM duplicate_candidates c
 		WHERE status = 'open' AND verdict IS NULL AND score >= $1
 			AND NOT EXISTS (SELECT 1 FROM duplicate_refusals r WHERE r.pair_hash = c.pair_hash AND r.judge = $3)
-		ORDER BY score DESC, id LIMIT $2`, opts.MinScore, opts.MaxPairs, j.Key())
+			AND (cardinality($4::text[]) = 0 OR NOT EXISTS (SELECT 1 FROM entries e
+				WHERE e.id IN (c.entry_a, c.entry_b) AND e.content_rating <> ALL($4::text[])))
+		ORDER BY score DESC, id LIMIT $2`, opts.MinScore, opts.MaxPairs, j.Key(), append([]string{}, opts.Ratings...))
 	if err != nil {
 		return rep, err
 	}

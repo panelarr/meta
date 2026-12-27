@@ -545,6 +545,15 @@ describe("duplicates", () => {
     app.dispose();
   });
 
+  it("says how many pairs the content limit leaves out", async () => {
+    server.use(
+      http.get("*/v1/admin/duplicates", () => HttpResponse.json({ pairs: [], totalSize: "0", filteredSize: "3" })),
+    );
+    const app = renderApp("/duplicates");
+    expect(await screen.findByText("3 pairs are above the content limit and left out.")).toBeInTheDocument();
+    app.dispose();
+  });
+
   it("confirms a pair keeping the chosen entry, and dismisses another", async () => {
     let sent: unknown;
     server.events.on("request:start", async ({ request }) => {

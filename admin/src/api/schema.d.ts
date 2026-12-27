@@ -197,6 +197,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/duplicate-rating-filter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * GetDuplicateRatingFilter
+         * @description GetDuplicateRatingFilter returns the stored rating filter.
+         */
+        get: operations["MetaDuplicatesService_GetDuplicateRatingFilter"];
+        /**
+         * SetDuplicateRatingFilter
+         * @description SetDuplicateRatingFilter stores the rating filter. ListDuplicates uses
+         *      it unless a request brings its own, and the duplicates and
+         *      merge_duplicates jobs always do: pairs it leaves out are neither sent to
+         *      the decision model nor merged. An empty filter leaves out nothing.
+         */
+        put: operations["MetaDuplicatesService_SetDuplicateRatingFilter"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/duplicates": {
         parameters: {
             query?: never;
@@ -1292,6 +1319,23 @@ export interface components {
             note?: string;
         };
         /**
+         * DuplicateRatingFilter
+         * @description Which entries' pairs are shown, rated and merged.
+         */
+        "panelarr.meta.v1.DuplicateRatingFilter": {
+            /**
+             * max_content_rating
+             * @description The highest content rating. UNSPECIFIED: no limit. UNKNOWN is not a
+             *      limit and is refused.
+             */
+            maxContentRating?: components["schemas"]["panelarr.metadata.v1.ContentRating"];
+            /**
+             * hide_unrated
+             * @description Also leave out entries without a known content rating.
+             */
+            hideUnrated?: boolean;
+        };
+        /**
          * DuplicateSignals
          * @description What the score is made of.
          */
@@ -1631,6 +1675,13 @@ export interface components {
             /** settings */
             settings?: components["schemas"]["panelarr.meta.v1.DecisionJudgeSettings"];
         };
+        /** GetDuplicateRatingFilterRequest */
+        "panelarr.meta.v1.GetDuplicateRatingFilterRequest": Record<string, never>;
+        /** GetDuplicateRatingFilterResponse */
+        "panelarr.meta.v1.GetDuplicateRatingFilterResponse": {
+            /** filter */
+            filter?: components["schemas"]["panelarr.meta.v1.DuplicateRatingFilter"];
+        };
         /** GetDuplicateRequest */
         "panelarr.meta.v1.GetDuplicateRequest": {
             /**
@@ -1959,6 +2010,11 @@ export interface components {
             pageSize?: number;
             /** page_token */
             pageToken?: string;
+            /**
+             * rating_filter
+             * @description Used instead of the stored filter when set.
+             */
+            ratingFilter?: components["schemas"]["panelarr.meta.v1.DuplicateRatingFilter"];
         };
         /** ListDuplicatesResponse */
         "panelarr.meta.v1.ListDuplicatesResponse": {
@@ -1969,8 +2025,15 @@ export interface components {
             /**
              * total_size
              * Format: int64
+             * @description Pairs that match the request and pass the rating filter.
              */
             totalSize?: string;
+            /**
+             * filtered_size
+             * Format: int64
+             * @description Pairs that match the request but the rating filter leaves out.
+             */
+            filteredSize?: string;
         };
         /** ListJobRunsRequest */
         "panelarr.meta.v1.ListJobRunsRequest": {
@@ -2630,6 +2693,16 @@ export interface components {
         };
         /** SetDefaultProfileResponse */
         "panelarr.meta.v1.SetDefaultProfileResponse": Record<string, never>;
+        /** SetDuplicateRatingFilterRequest */
+        "panelarr.meta.v1.SetDuplicateRatingFilterRequest": {
+            /** filter */
+            filter?: components["schemas"]["panelarr.meta.v1.DuplicateRatingFilter"];
+        };
+        /** SetDuplicateRatingFilterResponse */
+        "panelarr.meta.v1.SetDuplicateRatingFilterResponse": {
+            /** filter */
+            filter?: components["schemas"]["panelarr.meta.v1.DuplicateRatingFilter"];
+        };
         /** SetPushedProfileRequest */
         "panelarr.meta.v1.SetPushedProfileRequest": {
             /** provider_id */
@@ -4137,6 +4210,50 @@ export interface operations {
             };
         };
     };
+    MetaDuplicatesService_GetDuplicateRatingFilter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["panelarr.meta.v1.GetDuplicateRatingFilterResponse"];
+                };
+            };
+        };
+    };
+    MetaDuplicatesService_SetDuplicateRatingFilter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["panelarr.meta.v1.SetDuplicateRatingFilterRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["panelarr.meta.v1.SetDuplicateRatingFilterResponse"];
+                };
+            };
+        };
+    };
     MetaDuplicatesService_ListDuplicates: {
         parameters: {
             query?: {
@@ -4150,6 +4267,13 @@ export interface operations {
                 pageSize?: number;
                 /** @description The pageToken query parameter. */
                 pageToken?: string;
+                /**
+                 * @description The highest content rating. UNSPECIFIED: no limit. UNKNOWN is not a
+                 *      limit and is refused.
+                 */
+                "ratingFilter.maxContentRating"?: components["schemas"]["panelarr.metadata.v1.ContentRating"];
+                /** @description Also leave out entries without a known content rating. */
+                "ratingFilter.hideUnrated"?: boolean;
             };
             header?: never;
             path?: never;

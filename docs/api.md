@@ -161,6 +161,7 @@ A run that was already going on when the reason appeared finishes as usual. Each
 |---|---|---|
 | `ListDuplicates` | `GET /v1/admin/duplicates?status=DUPLICATE_STATUS_OPEN&minScore=0.8&judgedOnly=true` | Pairs with both entries' summaries, score, signals and verdict, best first |
 | `GetDuplicate` | `GET /v1/admin/duplicates/{id}` | One pair |
+| `GetDuplicateRatingFilter`, `SetDuplicateRatingFilter` | `GET`, `PUT /v1/admin/duplicate-rating-filter` with `{"filter": {"maxContentRating": "CONTENT_RATING_EROTIC", "hideUnrated": false}}` | The [rating filter](duplicates.md#rating-filter) of the list and the duplicate jobs |
 | `ConfirmDuplicate` | `POST /v1/admin/duplicates/{id}:confirm` with `{"keep": "a"}` | Merge the pair; `keep` is the entry that stays (empty: the more popular). Returns the entry. 503 `unavailable` when something else kept writing the entries for 30 seconds: try again |
 | `DismissDuplicate` | `POST /v1/admin/duplicates/{id}:dismiss` with `{"note": "…"}` | Different works, for good |
 | `ReopenDuplicate` | `POST /v1/admin/duplicates/{id}:reopen` | Take a dismissal back |
