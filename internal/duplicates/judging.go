@@ -136,6 +136,10 @@ func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptio
 			}
 			// The judge works: this also ends a row of failures. Otherwise
 			// the best pairs, if refused, would stop every round at them.
+			var refused *RefusedError
+			if errors.As(err, &refused) {
+				rep.Tokens += refused.Tokens
+			}
 			if errors.Is(err, ErrRefused) {
 				if _, err := pool.Exec(ctx, `INSERT INTO duplicate_refusals (pair_hash, judge) VALUES ($1, $2)
 					ON CONFLICT DO NOTHING`, c.hash, j.Key()); err != nil {
