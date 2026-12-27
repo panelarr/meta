@@ -34,7 +34,7 @@ A pair a curator confirmed or dismissed is never changed by later runs. Open pai
 A server in front of meta can keep pairs above a content rating out of sight. `SetDuplicateRatingFilter` stores the highest rating (`safe`, `suggestive`, `erotic` or `pornographic`; none by default) and whether to leave out entries without a known rating. A pair is left out when **either** of its entries is outside the filter:
 
 - `ListDuplicates` doesn't return it; `total_size` doesn't count it and `filtered_size` does. A request may bring its own `rating_filter`, used instead of the stored one.
-- The duplicates job doesn't send it to the decision model, and merge_duplicates doesn't merge it. The duplicates job still compares and keeps such pairs, so lifting the limit brings them back without a full run. Nothing is deleted.
+- The duplicates job doesn't send it to the decision model, and merge_duplicates doesn't merge it. Both read the filter again before each pair they send and each group they merge, so a limit lowered during a run counts at once: a request already sent is answered, but a change waits for a merge that is being made, and nothing it leaves out is merged afterwards. The duplicates job still compares and keeps such pairs, so lifting the limit brings them back without a full run. Nothing is deleted.
 
 `GetDuplicate`, **Confirm** and **Dismiss** by a pair's ID are not filtered: the server in front decides who may use them. Merging other pairs can still make a left-out pair moot, as any merge does.
 
@@ -87,6 +87,7 @@ Each group is checked again as part of its merge, with its entries, their provid
 | `merged_groups`, `merged` | Groups that became one entry, and entries merged into another (in a dry run: that would be) |
 | `skipped_changed` | Pairs rated high enough whose entries have changed since; the duplicates job rates them again |
 | `skipped_dismissed`, `skipped_rated_lower`, `skipped_related`, `skipped_conflicting_ids`, `skipped_same_provider`, `skipped_too_large` | Groups left for a person, by the first reason found; the run's notes name the first 100 |
+| `skipped_above_limit` | Groups the [rating filter](#rating-filter) came to leave out while the run was under way. Pairs it left out from the start aren't counted |
 | `failed` | Groups that could not be merged |
 
 A real run right after a dry run gives the same counts, unless entries or pairs changed in between or a group fails. Clients that keep their own copies of entries should refresh them after a bulk merge, because the IDs of merged entries now redirect to the entry that stayed.

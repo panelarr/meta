@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/panelarr/meta/internal/store/db"
@@ -55,7 +56,11 @@ func (f RatingFilter) validate() error {
 
 // RatingFilter returns the stored filter.
 func (s *Service) RatingFilter(ctx context.Context) (RatingFilter, error) {
-	row, err := s.q.GetDuplicateRatingFilter(ctx)
+	return ratingFilter(ctx, s.q)
+}
+
+func ratingFilter(ctx context.Context, q *db.Queries) (RatingFilter, error) {
+	row, err := q.GetDuplicateRatingFilter(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RatingFilter{}, nil
 	}
@@ -70,7 +75,32 @@ func (s *Service) SetRatingFilter(ctx context.Context, f RatingFilter) error {
 	if err := f.validate(); err != nil {
 		return err
 	}
-	return s.q.PutDuplicateRatingFilter(ctx, db.PutDuplicateRatingFilterParams{MaxContentRating: f.Max, HideUnrated: f.HideUnrated})
+	return pgx.BeginFunc(ctx, s.st.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, ratingFilterLock); err != nil {
+			return err
+		}
+		return db.New(tx).PutDuplicateRatingFilter(ctx, db.PutDuplicateRatingFilterParams{MaxContentRating: f.Max, HideUnrated: f.HideUnrated})
+	})
+}
+
+// ratingFilterLock orders changes of the filter and merges: a merge holds it
+// shared until it commits, so once a change has returned, nothing the new
+// filter leaves out is merged.
+const ratingFilterLock = "meta-duplicate-rating-filter"
+
+// allows reports whether the filter, as stored now, leaves all entries in.
+func allows(ctx context.Context, tx db.DBTX, ids []uuid.UUID) (bool, error) {
+	f, err := ratingFilter(ctx, db.New(tx))
+	if err != nil || len(f.Ratings()) == 0 {
+		return err == nil, err
+	}
+	var out bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM entries
+		WHERE id = ANY($1) AND content_rating <> ALL($2::text[]))`, ids, f.Ratings()).Scan(&out)
+	if err != nil {
+		return false, fmt.Errorf("rating filter: %w", err)
+	}
+	return !out, nil
 }
 
 // noteRatingFilter says in a run's notes that pairs are left out.

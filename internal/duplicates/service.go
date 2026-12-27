@@ -104,11 +104,6 @@ func (s *Service) Run(ctx context.Context, r *jobs.Recorder, opts RunOptions) er
 		return err
 	}
 	if opts.Judge && js.Enabled {
-		filter, err := s.RatingFilter(ctx)
-		if err != nil {
-			return err
-		}
-		noteRatingFilter(filter, r.Note)
 		j, err := NewJudge(js.config())
 		if err != nil {
 			return err
@@ -121,9 +116,7 @@ func (s *Service) Run(ctx context.Context, r *jobs.Recorder, opts RunOptions) er
 			r.Set("judge_tokens", jr.Tokens)
 		}
 		jr, err := JudgeOpen(ctx, s.st.Pool, j, JudgeOptions{
-			MinScore: s.cfg.Judge.MinScore, MaxPairs: int(opts.MaxPairs), MaxTokens: opts.MaxTokens, Covers: js.Covers,
-			Ratings: filter.Ratings(),
-		}, func(done, total int64, jr JudgeReport) {
+			MinScore: s.cfg.Judge.MinScore, MaxPairs: int(opts.MaxPairs), MaxTokens: opts.MaxTokens, Covers: js.Covers}, func(done, total int64, jr JudgeReport) {
 			count(jr)
 			r.Progress(ctx, "judge", done, total, "pairs")
 		}, r.Note)

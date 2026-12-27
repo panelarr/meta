@@ -5,10 +5,13 @@ package duplicates_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -104,5 +107,98 @@ func TestJobsKeepToTheRatingFilter(t *testing.T) {
 	set(duplicates.RatingFilter{Max: "safe", HideUnrated: true})
 	if sum := run(duplicates.MergeJobID); sum.Counts["pairs"] != 1 {
 		t.Fatalf("merge, lowered: %+v", sum)
+	}
+}
+
+// A limit lowered while the duplicates job is asking counts for the next pair.
+func TestJudgeKeepsToALimitSetDuringTheRun(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	var s *shelf
+	var lower sync.Once
+	srv, asked := mock(t, "/v1/systemone", func(body map[string]any) (int, any) {
+		lower.Do(func() {
+			if err := s.svc.SetRatingFilter(ctx, duplicates.RatingFilter{Max: "safe"}); err != nil {
+				t.Error(err)
+			}
+		})
+		return sameAnswer(body)
+	})
+	porn := func(e *metadatav1.ProviderEntry) {
+		e.ContentRating = metadatav1.ContentRating_CONTENT_RATING_PORNOGRAPHIC
+	}
+	s = newShelf(t, 6, config.Duplicates{}, map[string]func(*metadatav1.ProviderEntry){"3": porn, "4": porn})
+	// Asked in this order: best score first.
+	s.pair("1", "2", "open", "", 0)
+	s.pair("3", "4", "open", "", 0)
+	s.pair("5", "6", "open", "", 0)
+	for i, id := range []string{"1", "3", "5"} {
+		s.exec(`UPDATE duplicate_candidates SET score = $2 WHERE entry_a = $1 OR entry_b = $1`, s.ids[id], 0.9-float64(i)/10)
+	}
+	j, err := duplicates.NewJudge(duplicates.JudgeConfig{Kind: duplicates.KindTypeSafe, URL: srv.URL, APIKey: "test-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	rep, err := duplicates.JudgeOpen(ctx, s.st.Pool, j, duplicates.JudgeOptions{}, nil, func(_, msg, _ string) { notes = append(notes, msg) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Judged != 2 || len(*asked) != 2 || s.count("verdict IS NULL") != 1 || len(notes) != 1 {
+		t.Fatalf("%+v, %d asked, notes %q", rep, len(*asked), notes)
+	}
+}
+
+// A limit lowered while groups are being merged counts for the next group.
+func TestMergeKeepsToALimitSetDuringTheRun(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	porn := func(e *metadatav1.ProviderEntry) {
+		e.ContentRating = metadatav1.ContentRating_CONTENT_RATING_PORNOGRAPHIC
+	}
+	s := newShelf(t, 4, config.Duplicates{}, map[string]func(*metadatav1.ProviderEntry){"1": porn, "2": porn, "3": porn, "4": porn})
+	s.same("1", "2", 0.99)
+	s.same("3", "4", 0.99)
+	rep, err := s.svc.MergeRated(ctx, duplicates.MergeOptions{MinSame: 95}, func(done, _ int64, _ duplicates.MergeReport) {
+		if done == 1 {
+			if err := s.svc.SetRatingFilter(ctx, duplicates.RatingFilter{Max: "safe"}); err != nil {
+				t.Error(err)
+			}
+		}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.MergedGroups != 1 || rep.Merged != 1 || rep.Skipped[duplicates.SkipAboveLimit] != 1 || s.count("status = 'confirmed'") != 1 {
+		t.Fatalf("%+v", rep)
+	}
+}
+
+// Once a change of the limit has returned, no merge it forbids can follow: a
+// change waits for the merge that is being made.
+func TestSetRatingFilterWaitsForMerge(t *testing.T) {
+	t.Parallel()
+	s := newShelf(t, 2, config.Duplicates{}, nil)
+	s.same("1", "2", 0.99)
+	// Without this the merge would give up at the gate and start over.
+	s.on("UPDATE ON duplicate_candidates", "NEW.status = 'confirmed'", fmt.Sprintf("set_config('lock_timeout', '0', true), pg_advisory_xact_lock(%d)", gate))
+	release := s.hold(`SELECT pg_advisory_xact_lock($1)`, gate)
+	done := s.start(s.svc)
+	s.until("advisory")
+	set := make(chan error, 1)
+	go func() {
+		set <- s.svc.SetRatingFilter(context.Background(), duplicates.RatingFilter{Max: "safe", HideUnrated: true})
+	}()
+	select {
+	case err := <-set:
+		t.Fatalf("the change didn't wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	if m := <-done; m.err != nil || m.rep.Merged != 1 {
+		t.Fatalf("%+v", m)
+	}
+	if err := <-set; err != nil {
+		t.Fatal(err)
 	}
 }
