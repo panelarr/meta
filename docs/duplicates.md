@@ -43,6 +43,13 @@ It is **off by default**: nothing is sent anywhere until it is turned on, in the
 
 Limits per run: `max_pairs` (200) and `max_tokens` (500,000 input tokens). They come from the configuration, and a run started by hand can set its own with the job's params of the same names, for example to rate a backlog of 5,000 pairs in one run (raise both). Pairs are rated one after the other; a run has no time limit and can be cancelled, and what was rated stays. Requests back off on 429, 503 and 529. When the model fails five times in a row, the run stops rating and says why; the next run goes on with the pairs that have no verdict yet. A model that declines to rate a pair has not failed: the run counts the pair in `judge_refused` (other errors are in `judge_failed`), notes it and goes on. A refused pair has no verdict, so later runs ask about it again, and it takes one of their `max_pairs` places. The run shows how many pairs are done. A verdict is cached by the pair's content and the model, so an unchanged pair is never sent twice; when either entry changes, the pair is rated again.
 
+An answer with no rating in it is a failure: nothing is stored, and a later run asks again. Versions before this one stored some of those as "0 % the same". Upgrading forgets every stored 0 % whose relation is not "different" and the next run asks about those pairs again. A wrongly stored 0 % with the relation "different" can't be told from a real one; to have them all asked again, delete them from the database and run the job:
+
+```sql
+DELETE FROM duplicate_verdicts WHERE (verdict->>'same')::float8 = 0;
+UPDATE duplicate_candidates SET verdict = NULL WHERE status = 'open' AND (verdict->>'same')::float8 = 0;
+```
+
 ## Merging rated pairs
 
 The **merge_duplicates** job merges every open pair the decision model rated as the same work with at least a chosen percentage, instead of one by one. It never runs on a schedule. **A merge can't be undone**, so a run is a dry run unless told otherwise.
