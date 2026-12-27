@@ -812,8 +812,11 @@ func (p *Provider) buildLimits(info *metadatav1.PluginInfo) {
 }
 
 // acquire waits for the limits of kind and operation and returns a
-// release function for the concurrency slot.
-func (p *Provider) acquire(ctx context.Context, kind, op string) (func(), error) {
+// release function for the concurrency slot, and since for what follows. A
+// setup or handover that fails while the call waits for the rate limit isn't
+// its answer: the plugin may work again by its turn. One that failed during
+// the wait for a slot still is, so that such a call doesn't start over.
+func (p *Provider) acquire(ctx, since context.Context, kind, op string) (func(), context.Context, error) {
 	p.mu.Lock()
 	lims := []*rate.Limiter{p.limiters[kind+"/"+op], p.limiters[kind+"/*"]}
 	sem := p.sems[kind]
@@ -822,9 +825,10 @@ func (p *Provider) acquire(ctx context.Context, kind, op string) (func(), error)
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 	}
+	waitedThrough := since.Err() != nil
 	release := func() {
 		if sem != nil {
 			<-sem
@@ -836,10 +840,13 @@ func (p *Provider) acquire(ctx context.Context, kind, op string) (func(), error)
 		}
 		if err := l.Wait(ctx); err != nil {
 			release()
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return release, nil
+	if !waitedThrough {
+		since = p.trusted()
+	}
+	return release, since, nil
 }
 
 // call is one request to the plugin that may run.
@@ -973,7 +980,7 @@ func (p *Provider) Get(ctx context.Context, ref *metadatav1.ExternalId) (*metada
 	if kind == "" {
 		return nil, plugin.ErrUnimplemented("lookup")
 	}
-	release, err := p.acquire(ctx, kind, "get")
+	release, since, err := p.acquire(ctx, since, kind, "get")
 	if err != nil {
 		return nil, err
 	}
@@ -1001,7 +1008,7 @@ func (p *Provider) Search(ctx context.Context, req *metadatav1.SearchRequest) (*
 	if kind == "" {
 		return nil, plugin.ErrUnimplemented("lookup")
 	}
-	release, err := p.acquire(ctx, kind, "search")
+	release, since, err := p.acquire(ctx, since, kind, "search")
 	if err != nil {
 		return nil, err
 	}
@@ -1030,7 +1037,7 @@ func (p *Provider) Sync(ctx context.Context, req *metadatav1.SyncRequest) (clien
 	if !p.Supports(req.GetKind()) {
 		return nil, nil, plugin.Errorf(plugin.CodeFailedPrecondition, "provider %s does not support %q syncs", p.cfg.ID, req.GetKind())
 	}
-	release, err := p.acquire(ctx, req.GetKind(), "sync")
+	release, since, err := p.acquire(ctx, since, req.GetKind(), "sync")
 	if err != nil {
 		return nil, nil, err
 	}
