@@ -118,7 +118,7 @@ func New(cfg config.Config, st *store.Store, log *slog.Logger, dial DialFunc) *H
 			continue
 		}
 		h.order = append(h.order, pc.ID)
-		p := &Provider{cfg: pc, host: h, log: log.With("provider", pc.ID)}
+		p := &Provider{cfg: pc, host: h, log: log.With("provider", pc.ID), moved: make(chan struct{})}
 		p.trust, p.distrust = context.WithCancelCause(context.Background())
 		h.providers[pc.ID] = p
 	}
@@ -141,12 +141,36 @@ func (h *Host) SetMetrics(m *metrics.Metrics) { h.metrics = m }
 // Start.
 func (h *Host) SetProfileSource(src ProfileSource) { h.profiles = src }
 
+// ProfilesChanged is for after the integrations changed: it marks every
+// connected plugin's profile as outdated before it returns, so that no call
+// made from then on runs on the old one, and hands the new profiles over in
+// the background.
+func (h *Host) ProfilesChanged(ctx context.Context) {
+	h.outdate()
+	go h.handOver(ctx)
+}
+
 // PushProfiles hands every connected plugin that uses network profiles its
-// current profile, e.g. after the integrations changed. Plugins are served
+// current profile and waits until that is done. Plugins are served
 // independently of each other. Concurrent calls are safe: a plugin takes one
 // handover at a time, each reading the profile when its turn comes, so the
 // last one it gets is the newest.
 func (h *Host) PushProfiles(ctx context.Context) {
+	h.outdate()
+	h.handOver(ctx)
+}
+
+// outdate makes calls wait for a handover that starts from now on. It takes
+// only mu, so a plugin that is slow to answer doesn't delay it.
+func (h *Host) outdate() {
+	for _, p := range h.List() {
+		p.mu.Lock()
+		p.wanted++
+		p.mu.Unlock()
+	}
+}
+
+func (h *Host) handOver(ctx context.Context) {
 	var wg sync.WaitGroup
 	for _, p := range h.List() {
 		wg.Go(func() { p.handOverProfile(ctx) })
@@ -157,11 +181,20 @@ func (h *Host) PushProfiles(ctx context.Context) {
 func (p *Provider) handOverProfile(ctx context.Context) {
 	p.link.Lock()
 	defer p.link.Unlock()
-	c, info := p.current()
+	p.mu.Lock()
+	c, info, wanted := p.client, p.info, p.wanted
+	p.mu.Unlock()
 	if c == nil {
 		return // it gets its profile when it connects
 	}
 	err := p.pushProfile(ctx, c, info)
+	if err == nil {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.sent = wanted
+		p.signalLocked()
+		return
+	}
 	if errors.Is(err, errRestarted) {
 		// It lacks its settings too.
 		p.restarted(c)
@@ -170,16 +203,21 @@ func (p *Provider) handOverProfile(ctx context.Context) {
 		}
 		return
 	}
-	if err != nil {
-		// The plugin may be on an outdated profile: don't use it. The next
-		// connection hands it over first.
-		p.log.Warn("hand network profile to plugin, dropping the connection", "err", err)
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		p.distrustLocked(err)
-		p.dropLocked(c)
-		p.setHealthLocked(context.WithoutCancel(ctx), metadatav1.HealthStatus_HEALTH_STATUS_DOWN, err.Error())
-	}
+	// The plugin may be on an outdated profile: don't use it. The next
+	// connection hands it over first.
+	p.log.Warn("hand network profile to plugin, dropping the connection", "err", err)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refused, p.refusal = wanted, err
+	p.distrustLocked(err)
+	p.dropLocked(c)
+	p.setHealthLocked(context.WithoutCancel(ctx), metadatav1.HealthStatus_HEALTH_STATUS_DOWN, err.Error())
+}
+
+// signalLocked wakes the calls waiting for a handover.
+func (p *Provider) signalLocked() {
+	close(p.moved)
+	p.moved = make(chan struct{})
 }
 
 // distrustLocked ends the calls and syncs running on the plugin after setting
@@ -262,8 +300,15 @@ type Provider struct {
 	info     *metadatav1.PluginInfo
 	health   metadatav1.HealthStatus
 	message  string
-	limiters map[string]*rate.Limiter
-	sems     map[string]chan struct{}
+	// wanted counts the changes of the network profiles, and sent is the
+	// count the plugin's profile was read at. While sent is behind, calls
+	// wait. refused is the count of the last handover that failed, with
+	// refusal. moved is closed, and replaced, when a call should look again.
+	wanted, sent, refused uint64
+	refusal               error
+	moved                 chan struct{}
+	limiters              map[string]*rate.Limiter
+	sems                  map[string]chan struct{}
 }
 
 // ID is the provider key.
@@ -336,24 +381,23 @@ func (p *Provider) unavailable(err error) error {
 
 // conn returns a working client, connecting if needed.
 func (p *Provider) conn(ctx context.Context) (*connection, error) {
-	if c, _ := p.current(); c != nil {
+	if c := p.current(); c != nil {
 		return c, nil
 	}
 	return p.connect(ctx)
 }
 
-// current is the connection, nil when there is none, and what the plugin
-// last reported.
-func (p *Provider) current() (*connection, *metadatav1.PluginInfo) {
+// current is the connection, nil when there is none.
+func (p *Provider) current() *connection {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.client, p.info
+	return p.client
 }
 
 func (p *Provider) connect(ctx context.Context) (*connection, error) {
 	p.link.Lock()
 	defer p.link.Unlock()
-	if c, _ := p.current(); c != nil {
+	if c := p.current(); c != nil {
 		return c, nil
 	}
 	return p.connectLinked(ctx)
@@ -367,6 +411,9 @@ func (p *Provider) connectLinked(ctx context.Context) (*connection, error) {
 	if err != nil {
 		return nil, p.setupFailed(ctx, err)
 	}
+	p.mu.Lock()
+	wanted := p.wanted // a later change needs another handover
+	p.mu.Unlock()
 	c, h, err := p.setUp(ctx, raw)
 	if errors.Is(err, errRestarted) {
 		p.log.Info("plugin restarted during its setup, setting it up again")
@@ -380,7 +427,7 @@ func (p *Provider) connectLinked(ctx context.Context) (*connection, error) {
 		return nil, p.setupFailed(ctx, err)
 	}
 	p.mu.Lock()
-	p.client = c
+	p.client, p.sent = c, wanted
 	p.setHealthLocked(ctx, h.GetStatus(), h.GetMessage())
 	info := p.info
 	p.mu.Unlock()
@@ -478,8 +525,7 @@ func (p *Provider) disconnect() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.client != nil {
-		_ = p.client.Close()
-		p.client = nil
+		p.dropLocked(p.client)
 	}
 }
 
@@ -689,6 +735,7 @@ func (p *Provider) dropLocked(c *connection) {
 	if p.client != nil && p.client == c {
 		_ = p.client.Close()
 		p.client = nil
+		p.signalLocked()
 	}
 }
 
@@ -775,13 +822,23 @@ type call struct {
 
 // admit takes the connection for a call once it is the call's turn, after
 // any wait for the limits: one taken before may have been dropped since,
-// and a new one gets the profile first. Call done when the call is over.
+// and a new one gets the profile first. While the network profiles have
+// changed and the plugin doesn't have its new one yet, the call waits, at
+// most as long as a handover may take. Call done when the call is over.
 func (p *Provider) admit(ctx context.Context) (call, error) {
+	var timeout <-chan time.Time
 	for {
 		p.mu.Lock()
-		c, trust := p.client, p.trust
+		c, trust, moved, wanted := p.client, p.trust, p.moved, p.wanted
+		outdated := p.sent < wanted && declaresNetworkProfile(p.info)
 		p.mu.Unlock()
-		if c != nil {
+		if c == nil {
+			if _, err := p.connect(ctx); err != nil {
+				return call{}, err
+			}
+			continue
+		}
+		if !outdated {
 			cctx, cancel := context.WithCancel(ctx)
 			stop := context.AfterFunc(trust, cancel)
 			return call{client: c, ctx: c.as(cctx), trust: trust, done: func() {
@@ -789,8 +846,25 @@ func (p *Provider) admit(ctx context.Context) (call, error) {
 				cancel()
 			}}, nil
 		}
-		if _, err := p.connect(ctx); err != nil {
-			return call{}, err
+		if timeout == nil {
+			t := time.NewTimer(p.host.pushTimeout)
+			defer t.Stop()
+			timeout = t.C
+		}
+		select {
+		case <-moved:
+		case <-ctx.Done():
+			return call{}, ctx.Err()
+		case <-timeout:
+			return call{}, p.unavailable(errors.New("the plugin hasn't taken its new network profile yet"))
+		}
+		// A handover that failed while this call waited is its answer: don't
+		// make the call try another one.
+		p.mu.Lock()
+		refused, refusal := p.refused >= wanted, p.refusal
+		p.mu.Unlock()
+		if refused {
+			return call{}, p.unavailable(errors.New(refusal.Error()))
 		}
 	}
 }

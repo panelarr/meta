@@ -17,7 +17,7 @@ All of it is managed with `MetaIntegrationsService` (the `admin` scope) or on th
    | 3 | The **default** profile | `SetDefaultProfile` |
    | 4 | **None**: a direct connection | |
 
-4. meta hands the profile in effect to each plugin that declares the `network_profile` common service, whenever it changes, when the plugin connects, and before anything else when it has [restarted](protocol.md#restarts-and-instances). `ListAssignments` shows, per provider, the profile in effect, where it comes from, and whether the plugin supports profiles (`supported`).
+4. meta hands the profile in effect to each plugin that declares the `network_profile` common service, whenever it changes, when the plugin connects, and before anything else when it has [restarted](protocol.md#restarts-and-instances). Lookups, searches and syncs started after a change is saved wait until the plugin has taken it. `ListAssignments` shows, per provider, the profile in effect, where it comes from, and whether the plugin supports profiles (`supported`).
 
 **A solver alone does nothing.** To make that hard to miss:
 - Adding the first solver while there are no profiles at all also creates a profile `default` that uses it (user agent "from the solver") and makes it the default, so every provider uses it at once. `PutSolver` says so in `created_default_profile_id`.

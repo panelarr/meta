@@ -316,7 +316,7 @@ func serve(ctx context.Context, args []string, out io.Writer) error {
 	// Syncs started by the scheduler or the API stop when meta stops.
 	syncCtx, stopSyncs := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopSyncs()
-	a.integ.OnChange = func() { go a.host.PushProfiles(syncCtx) }
+	a.integ.OnChange = func() { a.host.ProfilesChanged(syncCtx) }
 	if unused, err := a.integ.UnusedSolvers(ctx); err == nil && len(unused) > 0 {
 		log.Warn("solvers not used by any network profile, so no provider uses them; add them to a profile", "solvers", unused)
 	}
