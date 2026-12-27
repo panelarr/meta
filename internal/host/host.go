@@ -834,16 +834,20 @@ func (p *Provider) acquire(ctx, since context.Context, kind, op string) (func(),
 			<-sem
 		}
 	}
+	waited := false
 	for _, l := range lims {
-		if l == nil {
+		if l == nil || l.Allow() {
 			continue
 		}
+		waited = true
 		if err := l.Wait(ctx); err != nil {
 			release()
 			return nil, nil, err
 		}
 	}
-	if !waitedThrough {
+	// Only after a real wait: a failure can arrive just as the slot does,
+	// and it stays the call's answer.
+	if waited && !waitedThrough {
 		since = p.trusted()
 	}
 	return release, since, nil
