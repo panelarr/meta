@@ -2,11 +2,13 @@
 
 // Package conformance checks that a metadata plugin follows the
 // panelarr.metadata.v1 protocol: a valid GetInfo, a usable settings schema,
-// and a well-formed Sync stream. Run it from a plugin's own tests with
-// [Run], or against any client with [Check].
+// a stable, well-formed instance_id with calls for another instance refused,
+// and a well-formed Sync stream. Run it from a plugin's own tests with [Run],
+// or against any client with [Check].
 package conformance
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -89,6 +91,10 @@ func Run(t testing.TB, c client.Client, opts Options) *Report {
 
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
+// instanceIDPattern is 1 to 128 visible ASCII characters but the comma: what
+// reaches a plugin unchanged as one header value.
+var instanceIDPattern = regexp.MustCompile(`^[!-+\x2d-~]{1,128}$`)
+
 // Check runs the checks. The error is for failures to run them at all
 // (e.g. the plugin can't be reached); protocol violations go to the report.
 func Check(ctx context.Context, c client.Client, opts Options) (*Report, error) {
@@ -110,14 +116,16 @@ func Check(ctx context.Context, c client.Client, opts Options) (*Report, error) 
 
 	checkNetworkProfile(ctx, rep, c, info)
 
-	if h, err := c.Health(ctx); err != nil {
-		rep.problem("Health: %v", err)
-	} else if h.GetStatus() == metadatav1.HealthStatus_HEALTH_STATUS_UNSPECIFIED {
-		rep.problem("Health: status is unspecified")
+	instanceID := checkHealth(ctx, rep, c)
+	if instanceID != "" {
+		checkRefused(ctx, rep, c, info)
 	}
 
 	var first *metadatav1.ExternalId
 	if !opts.SkipSync {
+		if instanceID != "" {
+			checkSyncRefused(ctx, rep, c, info, opts)
+		}
 		kind := opts.SyncKind
 		if kind == "" {
 			for _, k := range []string{plugin.KindDump, plugin.KindDelta} {
@@ -152,6 +160,88 @@ func Check(ctx context.Context, c client.Client, opts Options) (*Report, error) 
 		}
 	}
 	return rep, nil
+}
+
+// unknownInstance is an instance_id no plugin gives.
+const unknownInstance = "conformance-unknown-instance"
+
+// checkHealth checks Health and, for a plugin that gives an instance_id, its
+// form and that a call may name it. It returns the ID.
+func checkHealth(ctx context.Context, rep *Report, c client.Client) string {
+	h, err := c.Health(ctx)
+	if err != nil {
+		rep.problem("Health: %v", err)
+		return ""
+	}
+	if h.GetStatus() == metadatav1.HealthStatus_HEALTH_STATUS_UNSPECIFIED {
+		rep.problem("Health: status is unspecified")
+	}
+	id := h.GetInstanceId()
+	if id == "" {
+		rep.warn("Health: no instance_id; hosts can't tell when the plugin restarted")
+		return ""
+	}
+	if again, err := c.Health(ctx); err == nil && again.GetInstanceId() != id {
+		rep.problem("Health: instance_id changed from %q to %q while the plugin ran", id, again.GetInstanceId())
+	}
+	if !instanceIDPattern.MatchString(id) {
+		rep.problem("Health: instance_id %q must be 1 to 128 visible ASCII characters without spaces or commas", id)
+		return id
+	}
+	if _, err := c.GetSettings(client.ExpectInstance(ctx, id)); err != nil {
+		rep.problem("GetSettings naming the instance_id from Health: %v", err)
+	}
+	return id
+}
+
+// refused reports a call naming an unknown instance that was not refused. A
+// method the plugin does not declare may answer unimplemented instead.
+func refused(rep *Report, method string, declared bool, err error) {
+	if plugin.IsInstanceChanged(err) || !declared && plugin.ErrorCode(err) == plugin.CodeUnimplemented {
+		return
+	}
+	rep.problem("%s naming an unknown instance must be refused with failed_precondition and reason %s, got %v", method, plugin.ReasonInstanceChanged, err)
+}
+
+// checkRefused tries every unary method that must check the instance.
+func checkRefused(ctx context.Context, rep *Report, c client.Client, info *metadatav1.PluginInfo) {
+	// What is in effect, so a plugin that runs the call anyway keeps it. A
+	// failure here is reported by checkSettings.
+	current, _ := c.GetSettings(ctx)
+	unknown := client.ExpectInstance(ctx, unknownInstance)
+	lookup := declares(info, plugin.KindLookup) || declares(info, plugin.KindScrape)
+	network := slices.ContainsFunc(info.GetCommonServices(), func(cs *metadatav1.CommonService) bool {
+		return cs.GetName() == "network_profile"
+	})
+
+	_, err := c.Search(unknown, &metadatav1.SearchRequest{Query: "conformance", Limit: 1})
+	refused(rep, "Search", lookup, err)
+	_, err = c.Get(unknown, &metadatav1.ExternalId{Provider: info.GetProvider(), Id: "conformance-does-not-exist-0"})
+	refused(rep, "Get", lookup, err)
+	_, err = c.GetSettingsSchema(unknown)
+	refused(rep, "GetSettingsSchema", true, err)
+	_, err = c.GetSettings(unknown)
+	refused(rep, "GetSettings", true, err)
+	_, err = c.SetSettings(unknown, &metadatav1.SetSettingsRequest{Settings: current.GetSettings()})
+	refused(rep, "SetSettings", true, err)
+	refused(rep, "SetNetworkProfile", network, c.SetNetworkProfile(unknown, nil))
+}
+
+// checkSyncRefused checks that streams are refused too.
+func checkSyncRefused(ctx context.Context, rep *Report, c client.Client, info *metadatav1.PluginInfo, opts Options) {
+	req := opts.SyncRequest
+	if req == nil {
+		req = &metadatav1.SyncRequest{Kind: cmp.Or(opts.SyncKind, plugin.KindDump)}
+	}
+	ctx, cancel := context.WithCancel(client.ExpectInstance(ctx, unknownInstance))
+	defer cancel()
+	stream, err := c.Sync(ctx, req)
+	if err == nil {
+		defer func() { _ = stream.Close() }()
+		_, err = stream.Recv()
+	}
+	syncs := declares(info, plugin.KindDump) || declares(info, plugin.KindDelta) || opts.SyncKind != ""
+	refused(rep, "Sync", syncs, err)
 }
 
 func declares(info *metadatav1.PluginInfo, kind string) bool {
