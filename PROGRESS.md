@@ -70,6 +70,7 @@ Most of it was already built: pushed profiles per provider (kept in the database
 | # | Slice | Repo | Branch | State |
 |---|---|---|---|---|
 | 1 | `instance_id` in Health and the `panelarr-expect-instance` check in the SDK, client support, conformance, docs | meta | `feat/meta-plugin-instance-check` | done |
+| 2 | The host names the instance on every call, sets a restarted plugin up again before the next one, and ends what runs when that fails; the proxy password is hidden whatever the case of its URL escapes | meta | `fix/meta-plugin-restart-setup` | done |
 
 ## Next
 

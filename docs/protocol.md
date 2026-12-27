@@ -92,7 +92,17 @@ A plugin must follow these rules:
 - The current ID is the one in the latest `Health` answer, and only that one: once a new ID has been given, calls naming an older one are refused. When `Health` calls overlap, the answer to a call that began earlier does not replace the ID given to a call that began later.
 - A plugin that forwards to a backend, and builds its ID from the backend's, returns the same refusal itself when it notices that the backend restarted, as long as the call has done nothing.
 
-The Go SDK adds a random `instance_id` per process (a plugin that sets its own keeps it, and has to follow the form above) and checks the header before the plugin's code runs. It learns of a new ID only through `Health`, so a forwarding plugin that notices the restart of its backend earlier returns `plugin.ErrInstanceChanged()`. In a host, `client.ExpectInstance(ctx, id)` names the instance and `plugin.IsInstanceChanged(err)` recognises the refusal. meta itself does not send the header yet.
+The Go SDK adds a random `instance_id` per process (a plugin that sets its own keeps it, and has to follow the form above) and checks the header before the plugin's code runs. It learns of a new ID only through `Health`, so a forwarding plugin that notices the restart of its backend earlier returns `plugin.ErrInstanceChanged()`. In a host, `client.ExpectInstance(ctx, id)` names the instance and `plugin.IsInstanceChanged(err)` recognises the refusal.
+
+meta does this for every plugin:
+
+- It sets a plugin up in the order above each time it connects, and starts again when the plugin restarts meanwhile. The health it shows is the one the plugin reports after that.
+- Every lookup, search and sync names the instance. When a restarted plugin refuses one, meta sets the plugin up again and repeats the call once. Calls that arrive meanwhile wait for the same setup.
+- A health check (once a minute) or a profile change that finds another `instance_id` sets the plugin up again too.
+- If the setup fails, the provider is reported down with the reason, nothing is sent to it, and lookups and syncs still running on an earlier connection end with an error.
+- A plugin that gives no `instance_id` works too, but meta can't tell when it restarts between two connections. It logs a warning when such a plugin is given a proxy.
+
+`Health` has to answer before the settings are sent, with a status rather than an error when they are missing.
 
 Two limits:
 

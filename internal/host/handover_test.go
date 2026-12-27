@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -528,6 +529,10 @@ func TestHealthMessageHidesTheProxyPassword(t *testing.T) {
 	proxy := func(userinfo *url.Userinfo) string {
 		return (&url.URL{Scheme: "http", User: userinfo, Host: "proxy.invalid:8888"}).String()
 	}
+	// Some encoders write the escapes in lower case, some mix.
+	lower := regexp.MustCompile(`%..`).ReplaceAllStringFunc(url.QueryEscape(pw), strings.ToLower)
+	mixed := strings.Replace(url.PathEscape(pw), "%2F", "%2f", 1)
+	lowerURL := strings.ReplaceAll(proxy(url.UserPassword(user, pw)), "%2F", "%2f")
 	asJSON, err := json.Marshal(pw)
 	if err != nil {
 		t.Fatal(err)
@@ -536,6 +541,9 @@ func TestHealthMessageHidesTheProxyPassword(t *testing.T) {
 		"as it is":        {"bad password " + pw, pw},
 		"query encoded":   {"bad password " + url.QueryEscape(pw), url.QueryEscape(pw)},
 		"path encoded":    {"bad password " + url.PathEscape(pw), url.PathEscape(pw)},
+		"lower-case":      {"bad password " + lower, lower},
+		"mixed case":      {"bad password " + mixed, mixed},
+		"lower-case URL":  {"cannot use " + lowerURL, user},
 		"quoted":          {fmt.Sprintf("bad password %q", pw), strings.Trim(strconv.Quote(pw), `"`)},
 		"quoted as ASCII": {fmt.Sprintf("bad password %+q", pw), strings.Trim(strconv.QuoteToASCII(pw), `"`)},
 		"JSON":            {"bad password " + string(asJSON), string(asJSON[1 : len(asJSON)-1])},
