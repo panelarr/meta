@@ -16,6 +16,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/panelarr/meta/internal/store/db"
 )
 
 // JudgeOptions limit a judging round.
@@ -53,7 +55,8 @@ type JudgeReport struct {
 	Cached int64
 	Failed int64
 	// Refused pairs are ones the model declined to rate. They keep no
-	// verdict and are not part of Failed.
+	// verdict, aren't asked about again while unchanged, and are not part of
+	// Failed.
 	Refused int64
 	Tokens  int64
 	// Stopped says why the round stopped early, if it did.
@@ -65,13 +68,23 @@ type JudgeReport struct {
 // verdict instead of a new request. The round stops when the judge fails
 // maxFailures times in a row; what was judged stays, and the next round goes
 // on with the rest. A refusal is an answer about one pair, not a failure of
-// the judge. progress and note may be nil.
+// the judge. Pairs the rating filter leaves out aren't sent; it is read again
+// before each request, so a change counts during the round. progress and note
+// may be nil.
 func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptions, progress func(done, total int64, rep JudgeReport), note func(level, msg, ref string)) (JudgeReport, error) {
 	opts.defaults()
 	var rep JudgeReport
-	rows, err := pool.Query(ctx, `SELECT id, entry_a, entry_b, pair_hash FROM duplicate_candidates
+	filter, err := ratingFilter(ctx, db.New(pool))
+	if err != nil {
+		return rep, err
+	}
+	noteRatingFilter(filter, note)
+	rows, err := pool.Query(ctx, `SELECT id, entry_a, entry_b, pair_hash FROM duplicate_candidates c
 		WHERE status = 'open' AND verdict IS NULL AND score >= $1
-		ORDER BY score DESC, id LIMIT $2`, opts.MinScore, opts.MaxPairs)
+			AND NOT EXISTS (SELECT 1 FROM duplicate_refusals r WHERE r.pair_hash = c.pair_hash AND r.judge = $3)
+			AND (cardinality($4::text[]) = 0 OR NOT EXISTS (SELECT 1 FROM entries e
+				WHERE e.id IN (c.entry_a, c.entry_b) AND e.content_rating <> ALL($4::text[])))
+		ORDER BY score DESC, id LIMIT $2`, opts.MinScore, opts.MaxPairs, j.Key(), filter.Ratings())
 	if err != nil {
 		return rep, err
 	}
@@ -95,6 +108,7 @@ func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptio
 		}
 	}
 	failures := 0 // in a row
+	leftOut := false
 	for i, c := range list {
 		if err := ctx.Err(); err != nil {
 			return rep, err
@@ -124,6 +138,18 @@ func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptio
 		if err != nil {
 			return rep, err
 		}
+		// Last thing before the pair is sent: loading covers takes a while.
+		ok, err := allows(ctx, pool, []uuid.UUID{c.a, c.b})
+		if err != nil {
+			return rep, err
+		}
+		if !ok {
+			if !leftOut && note != nil {
+				note("info", "the rating filter changed during the run: pairs it now leaves out are not sent", "")
+			}
+			leftOut = true
+			continue
+		}
 		v, err := j.Judge(ctx, a, b)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -134,7 +160,15 @@ func JudgeOpen(ctx context.Context, pool *pgxpool.Pool, j Judge, opts JudgeOptio
 			}
 			// The judge works: this also ends a row of failures. Otherwise
 			// the best pairs, if refused, would stop every round at them.
+			var refused *RefusedError
+			if errors.As(err, &refused) {
+				rep.Tokens += refused.Tokens
+			}
 			if errors.Is(err, ErrRefused) {
+				if _, err := pool.Exec(ctx, `INSERT INTO duplicate_refusals (pair_hash, judge) VALUES ($1, $2)
+					ON CONFLICT DO NOTHING`, c.hash, j.Key()); err != nil {
+					return rep, err
+				}
 				rep.Refused++
 				failures = 0
 				continue

@@ -21,15 +21,17 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	MetaDuplicatesService_ListDuplicates_FullMethodName     = "/panelarr.meta.v1.MetaDuplicatesService/ListDuplicates"
-	MetaDuplicatesService_GetDuplicate_FullMethodName       = "/panelarr.meta.v1.MetaDuplicatesService/GetDuplicate"
-	MetaDuplicatesService_ConfirmDuplicate_FullMethodName   = "/panelarr.meta.v1.MetaDuplicatesService/ConfirmDuplicate"
-	MetaDuplicatesService_DismissDuplicate_FullMethodName   = "/panelarr.meta.v1.MetaDuplicatesService/DismissDuplicate"
-	MetaDuplicatesService_ReopenDuplicate_FullMethodName    = "/panelarr.meta.v1.MetaDuplicatesService/ReopenDuplicate"
-	MetaDuplicatesService_GetDecisionJudge_FullMethodName   = "/panelarr.meta.v1.MetaDuplicatesService/GetDecisionJudge"
-	MetaDuplicatesService_PutDecisionJudge_FullMethodName   = "/panelarr.meta.v1.MetaDuplicatesService/PutDecisionJudge"
-	MetaDuplicatesService_TestDecisionJudge_FullMethodName  = "/panelarr.meta.v1.MetaDuplicatesService/TestDecisionJudge"
-	MetaDuplicatesService_ResetDecisionJudge_FullMethodName = "/panelarr.meta.v1.MetaDuplicatesService/ResetDecisionJudge"
+	MetaDuplicatesService_ListDuplicates_FullMethodName           = "/panelarr.meta.v1.MetaDuplicatesService/ListDuplicates"
+	MetaDuplicatesService_GetDuplicate_FullMethodName             = "/panelarr.meta.v1.MetaDuplicatesService/GetDuplicate"
+	MetaDuplicatesService_ConfirmDuplicate_FullMethodName         = "/panelarr.meta.v1.MetaDuplicatesService/ConfirmDuplicate"
+	MetaDuplicatesService_DismissDuplicate_FullMethodName         = "/panelarr.meta.v1.MetaDuplicatesService/DismissDuplicate"
+	MetaDuplicatesService_ReopenDuplicate_FullMethodName          = "/panelarr.meta.v1.MetaDuplicatesService/ReopenDuplicate"
+	MetaDuplicatesService_GetDuplicateRatingFilter_FullMethodName = "/panelarr.meta.v1.MetaDuplicatesService/GetDuplicateRatingFilter"
+	MetaDuplicatesService_SetDuplicateRatingFilter_FullMethodName = "/panelarr.meta.v1.MetaDuplicatesService/SetDuplicateRatingFilter"
+	MetaDuplicatesService_GetDecisionJudge_FullMethodName         = "/panelarr.meta.v1.MetaDuplicatesService/GetDecisionJudge"
+	MetaDuplicatesService_PutDecisionJudge_FullMethodName         = "/panelarr.meta.v1.MetaDuplicatesService/PutDecisionJudge"
+	MetaDuplicatesService_TestDecisionJudge_FullMethodName        = "/panelarr.meta.v1.MetaDuplicatesService/TestDecisionJudge"
+	MetaDuplicatesService_ResetDecisionJudge_FullMethodName       = "/panelarr.meta.v1.MetaDuplicatesService/ResetDecisionJudge"
 )
 
 // MetaDuplicatesServiceClient is the client API for MetaDuplicatesService service.
@@ -40,6 +42,9 @@ const (
 // aren't linked, and lets a curator confirm (merge) or dismiss each pair.
 // Pairs are found by the "duplicates" job (MetaJobsService) and optionally
 // rated by a decision model. Nothing merges without a curator. Admin scope.
+//
+// A rating filter leaves out pairs with an entry above a content rating, on
+// either side. It deletes nothing: without it the pairs are back.
 type MetaDuplicatesServiceClient interface {
 	// ListDuplicates lists pairs, best score first.
 	ListDuplicates(ctx context.Context, in *ListDuplicatesRequest, opts ...grpc.CallOption) (*ListDuplicatesResponse, error)
@@ -53,6 +58,13 @@ type MetaDuplicatesServiceClient interface {
 	DismissDuplicate(ctx context.Context, in *DismissDuplicateRequest, opts ...grpc.CallOption) (*DismissDuplicateResponse, error)
 	// ReopenDuplicate takes back a dismissal.
 	ReopenDuplicate(ctx context.Context, in *ReopenDuplicateRequest, opts ...grpc.CallOption) (*ReopenDuplicateResponse, error)
+	// GetDuplicateRatingFilter returns the stored rating filter.
+	GetDuplicateRatingFilter(ctx context.Context, in *GetDuplicateRatingFilterRequest, opts ...grpc.CallOption) (*GetDuplicateRatingFilterResponse, error)
+	// SetDuplicateRatingFilter stores the rating filter. ListDuplicates uses
+	// it unless a request brings its own, and the duplicates and
+	// merge_duplicates jobs always do: pairs it leaves out are neither sent to
+	// the decision model nor merged. An empty filter leaves out nothing.
+	SetDuplicateRatingFilter(ctx context.Context, in *SetDuplicateRatingFilterRequest, opts ...grpc.CallOption) (*SetDuplicateRatingFilterResponse, error)
 	// GetDecisionJudge returns the decision model settings in force. The API
 	// key is never returned.
 	GetDecisionJudge(ctx context.Context, in *GetDecisionJudgeRequest, opts ...grpc.CallOption) (*GetDecisionJudgeResponse, error)
@@ -126,6 +138,26 @@ func (c *metaDuplicatesServiceClient) ReopenDuplicate(ctx context.Context, in *R
 	return out, nil
 }
 
+func (c *metaDuplicatesServiceClient) GetDuplicateRatingFilter(ctx context.Context, in *GetDuplicateRatingFilterRequest, opts ...grpc.CallOption) (*GetDuplicateRatingFilterResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetDuplicateRatingFilterResponse)
+	err := c.cc.Invoke(ctx, MetaDuplicatesService_GetDuplicateRatingFilter_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *metaDuplicatesServiceClient) SetDuplicateRatingFilter(ctx context.Context, in *SetDuplicateRatingFilterRequest, opts ...grpc.CallOption) (*SetDuplicateRatingFilterResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetDuplicateRatingFilterResponse)
+	err := c.cc.Invoke(ctx, MetaDuplicatesService_SetDuplicateRatingFilter_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *metaDuplicatesServiceClient) GetDecisionJudge(ctx context.Context, in *GetDecisionJudgeRequest, opts ...grpc.CallOption) (*GetDecisionJudgeResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetDecisionJudgeResponse)
@@ -174,6 +206,9 @@ func (c *metaDuplicatesServiceClient) ResetDecisionJudge(ctx context.Context, in
 // aren't linked, and lets a curator confirm (merge) or dismiss each pair.
 // Pairs are found by the "duplicates" job (MetaJobsService) and optionally
 // rated by a decision model. Nothing merges without a curator. Admin scope.
+//
+// A rating filter leaves out pairs with an entry above a content rating, on
+// either side. It deletes nothing: without it the pairs are back.
 type MetaDuplicatesServiceServer interface {
 	// ListDuplicates lists pairs, best score first.
 	ListDuplicates(context.Context, *ListDuplicatesRequest) (*ListDuplicatesResponse, error)
@@ -187,6 +222,13 @@ type MetaDuplicatesServiceServer interface {
 	DismissDuplicate(context.Context, *DismissDuplicateRequest) (*DismissDuplicateResponse, error)
 	// ReopenDuplicate takes back a dismissal.
 	ReopenDuplicate(context.Context, *ReopenDuplicateRequest) (*ReopenDuplicateResponse, error)
+	// GetDuplicateRatingFilter returns the stored rating filter.
+	GetDuplicateRatingFilter(context.Context, *GetDuplicateRatingFilterRequest) (*GetDuplicateRatingFilterResponse, error)
+	// SetDuplicateRatingFilter stores the rating filter. ListDuplicates uses
+	// it unless a request brings its own, and the duplicates and
+	// merge_duplicates jobs always do: pairs it leaves out are neither sent to
+	// the decision model nor merged. An empty filter leaves out nothing.
+	SetDuplicateRatingFilter(context.Context, *SetDuplicateRatingFilterRequest) (*SetDuplicateRatingFilterResponse, error)
 	// GetDecisionJudge returns the decision model settings in force. The API
 	// key is never returned.
 	GetDecisionJudge(context.Context, *GetDecisionJudgeRequest) (*GetDecisionJudgeResponse, error)
@@ -224,6 +266,12 @@ func (UnimplementedMetaDuplicatesServiceServer) DismissDuplicate(context.Context
 }
 func (UnimplementedMetaDuplicatesServiceServer) ReopenDuplicate(context.Context, *ReopenDuplicateRequest) (*ReopenDuplicateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReopenDuplicate not implemented")
+}
+func (UnimplementedMetaDuplicatesServiceServer) GetDuplicateRatingFilter(context.Context, *GetDuplicateRatingFilterRequest) (*GetDuplicateRatingFilterResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetDuplicateRatingFilter not implemented")
+}
+func (UnimplementedMetaDuplicatesServiceServer) SetDuplicateRatingFilter(context.Context, *SetDuplicateRatingFilterRequest) (*SetDuplicateRatingFilterResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetDuplicateRatingFilter not implemented")
 }
 func (UnimplementedMetaDuplicatesServiceServer) GetDecisionJudge(context.Context, *GetDecisionJudgeRequest) (*GetDecisionJudgeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetDecisionJudge not implemented")
@@ -348,6 +396,42 @@ func _MetaDuplicatesService_ReopenDuplicate_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MetaDuplicatesService_GetDuplicateRatingFilter_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDuplicateRatingFilterRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MetaDuplicatesServiceServer).GetDuplicateRatingFilter(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MetaDuplicatesService_GetDuplicateRatingFilter_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MetaDuplicatesServiceServer).GetDuplicateRatingFilter(ctx, req.(*GetDuplicateRatingFilterRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MetaDuplicatesService_SetDuplicateRatingFilter_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetDuplicateRatingFilterRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MetaDuplicatesServiceServer).SetDuplicateRatingFilter(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MetaDuplicatesService_SetDuplicateRatingFilter_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MetaDuplicatesServiceServer).SetDuplicateRatingFilter(ctx, req.(*SetDuplicateRatingFilterRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _MetaDuplicatesService_GetDecisionJudge_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetDecisionJudgeRequest)
 	if err := dec(in); err != nil {
@@ -446,6 +530,14 @@ var MetaDuplicatesService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReopenDuplicate",
 			Handler:    _MetaDuplicatesService_ReopenDuplicate_Handler,
+		},
+		{
+			MethodName: "GetDuplicateRatingFilter",
+			Handler:    _MetaDuplicatesService_GetDuplicateRatingFilter_Handler,
+		},
+		{
+			MethodName: "SetDuplicateRatingFilter",
+			Handler:    _MetaDuplicatesService_SetDuplicateRatingFilter_Handler,
 		},
 		{
 			MethodName: "GetDecisionJudge",

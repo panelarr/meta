@@ -7,6 +7,7 @@ package panelarr.meta.v1;
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 import "panelarr/meta/v1/meta.proto";
+import "panelarr/metadata/v1/entry.proto";
 
 option go_package = "github.com/panelarr/meta/gen/panelarr/meta/v1;metav1";
 
@@ -14,6 +15,9 @@ option go_package = "github.com/panelarr/meta/gen/panelarr/meta/v1;metav1";
 // aren't linked, and lets a curator confirm (merge) or dismiss each pair.
 // Pairs are found by the "duplicates" job (MetaJobsService) and optionally
 // rated by a decision model. Nothing merges without a curator. Admin scope.
+//
+// A rating filter leaves out pairs with an entry above a content rating, on
+// either side. It deletes nothing: without it the pairs are back.
 service MetaDuplicatesService {
   // ListDuplicates lists pairs, best score first.
   rpc ListDuplicates(ListDuplicatesRequest) returns (ListDuplicatesResponse) {
@@ -47,6 +51,22 @@ service MetaDuplicatesService {
   rpc ReopenDuplicate(ReopenDuplicateRequest) returns (ReopenDuplicateResponse) {
     option (google.api.http) = {
       post: "/v1/admin/duplicates/{id}:reopen"
+      body: "*"
+    };
+  }
+
+  // GetDuplicateRatingFilter returns the stored rating filter.
+  rpc GetDuplicateRatingFilter(GetDuplicateRatingFilterRequest) returns (GetDuplicateRatingFilterResponse) {
+    option (google.api.http) = {get: "/v1/admin/duplicate-rating-filter"};
+  }
+
+  // SetDuplicateRatingFilter stores the rating filter. ListDuplicates uses
+  // it unless a request brings its own, and the duplicates and
+  // merge_duplicates jobs always do: pairs it leaves out are neither sent to
+  // the decision model nor merged. An empty filter leaves out nothing.
+  rpc SetDuplicateRatingFilter(SetDuplicateRatingFilterRequest) returns (SetDuplicateRatingFilterResponse) {
+    option (google.api.http) = {
+      put: "/v1/admin/duplicate-rating-filter"
       body: "*"
     };
   }
@@ -149,6 +169,29 @@ message DuplicateVerdict {
   google.protobuf.Timestamp at = 8;
 }
 
+// Which entries' pairs are shown, rated and merged.
+message DuplicateRatingFilter {
+  // The highest content rating. UNSPECIFIED: no limit. UNKNOWN is not a
+  // limit and is refused.
+  panelarr.metadata.v1.ContentRating max_content_rating = 1;
+  // Also leave out entries without a known content rating.
+  bool hide_unrated = 2;
+}
+
+message GetDuplicateRatingFilterRequest {}
+
+message GetDuplicateRatingFilterResponse {
+  DuplicateRatingFilter filter = 1;
+}
+
+message SetDuplicateRatingFilterRequest {
+  DuplicateRatingFilter filter = 1;
+}
+
+message SetDuplicateRatingFilterResponse {
+  DuplicateRatingFilter filter = 1;
+}
+
 message ListDuplicatesRequest {
   // Default: open pairs.
   DuplicateStatus status = 1;
@@ -158,12 +201,17 @@ message ListDuplicatesRequest {
   // 1..100, default 20.
   int32 page_size = 4;
   string page_token = 5;
+  // Used instead of the stored filter when set.
+  DuplicateRatingFilter rating_filter = 6;
 }
 
 message ListDuplicatesResponse {
   repeated DuplicatePair pairs = 1;
   string next_page_token = 2;
+  // Pairs that match the request and pass the rating filter.
   int64 total_size = 3;
+  // Pairs that match the request but the rating filter leaves out.
+  int64 filtered_size = 4;
 }
 
 message GetDuplicateRequest {

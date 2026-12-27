@@ -17,9 +17,11 @@ import (
 
 	metav1 "github.com/panelarr/meta/gen/panelarr/meta/v1"
 	"github.com/panelarr/meta/gen/panelarr/meta/v1/metav1connect"
+	metadatav1 "github.com/panelarr/meta/gen/panelarr/metadata/v1"
 	"github.com/panelarr/meta/internal/auth"
 	"github.com/panelarr/meta/internal/catalog"
 	"github.com/panelarr/meta/internal/duplicates"
+	"github.com/panelarr/meta/internal/enums"
 	"github.com/panelarr/meta/internal/store"
 	"github.com/panelarr/meta/internal/store/db"
 )
@@ -78,19 +80,37 @@ func (h *Duplicates) ListDuplicates(ctx context.Context, req *connect.Request[me
 	if r.GetStatus() != metav1.DuplicateStatus_DUPLICATE_STATUS_UNSPECIFIED {
 		status = strings.ToLower(strings.TrimPrefix(r.GetStatus().String(), "DUPLICATE_STATUS_"))
 	}
+	var filter duplicates.RatingFilter
+	if f := r.GetRatingFilter(); f != nil {
+		filter, err = fromRatingFilter(f)
+	} else {
+		filter, err = h.svc.RatingFilter(ctx)
+	}
+	if err != nil {
+		return nil, dupErr(err)
+	}
 	q := db.New(h.st.Pool)
 	st := pgtype.Text{String: status, Valid: true}
 	rows, err := q.ListDuplicateCandidates(ctx, db.ListDuplicateCandidatesParams{
-		Status: st, MinScore: r.GetMinScore(), JudgedOnly: r.GetJudgedOnly(), Lim: int32(size + 1), Off: int32(off), //nolint:gosec // small page sizes
+		Status: st, MinScore: r.GetMinScore(), JudgedOnly: r.GetJudgedOnly(), Ratings: filter.Ratings(), Lim: int32(size + 1), Off: int32(off), //nolint:gosec // small page sizes
 	})
 	if err != nil {
 		return nil, err
 	}
-	total, err := q.CountDuplicateCandidates(ctx, db.CountDuplicateCandidatesParams{Status: st, MinScore: r.GetMinScore(), JudgedOnly: r.GetJudgedOnly()})
+	count := db.CountDuplicateCandidatesParams{Status: st, MinScore: r.GetMinScore(), JudgedOnly: r.GetJudgedOnly(), Ratings: filter.Ratings()}
+	total, err := q.CountDuplicateCandidates(ctx, count)
 	if err != nil {
 		return nil, err
 	}
 	res := &metav1.ListDuplicatesResponse{TotalSize: total}
+	if len(count.Ratings) > 0 {
+		count.Ratings = []string{}
+		all, err := q.CountDuplicateCandidates(ctx, count)
+		if err != nil {
+			return nil, err
+		}
+		res.FilteredSize = max(all-total, 0)
+	}
 	if len(rows) > size {
 		rows = rows[:size]
 		res.NextPageToken = encodeOffset(off + size)
@@ -99,6 +119,43 @@ func (h *Duplicates) ListDuplicates(ctx context.Context, req *connect.Request[me
 		return nil, err
 	}
 	return connect.NewResponse(res), nil
+}
+
+func fromRatingFilter(f *metav1.DuplicateRatingFilter) (duplicates.RatingFilter, error) {
+	out := duplicates.RatingFilter{HideUnrated: f.GetHideUnrated()}
+	switch v := f.GetMaxContentRating(); v {
+	case metadatav1.ContentRating_CONTENT_RATING_UNSPECIFIED:
+	case metadatav1.ContentRating_CONTENT_RATING_SAFE, metadatav1.ContentRating_CONTENT_RATING_SUGGESTIVE,
+		metadatav1.ContentRating_CONTENT_RATING_EROTIC, metadatav1.ContentRating_CONTENT_RATING_PORNOGRAPHIC:
+		out.Max = enums.Name(v)
+	default:
+		return out, fmt.Errorf("%w: max_content_rating must be safe, suggestive, erotic or pornographic", duplicates.ErrInvalid)
+	}
+	return out, nil
+}
+
+func toRatingFilter(f duplicates.RatingFilter) *metav1.DuplicateRatingFilter {
+	v, _ := enums.Parse[metadatav1.ContentRating](f.Max) // "" stays UNSPECIFIED
+	return &metav1.DuplicateRatingFilter{MaxContentRating: v, HideUnrated: f.HideUnrated}
+}
+
+func (h *Duplicates) GetDuplicateRatingFilter(ctx context.Context, _ *connect.Request[metav1.GetDuplicateRatingFilterRequest]) (*connect.Response[metav1.GetDuplicateRatingFilterResponse], error) {
+	f, err := h.svc.RatingFilter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&metav1.GetDuplicateRatingFilterResponse{Filter: toRatingFilter(f)}), nil
+}
+
+func (h *Duplicates) SetDuplicateRatingFilter(ctx context.Context, req *connect.Request[metav1.SetDuplicateRatingFilterRequest]) (*connect.Response[metav1.SetDuplicateRatingFilterResponse], error) {
+	f, err := fromRatingFilter(req.Msg.GetFilter())
+	if err == nil {
+		err = h.svc.SetRatingFilter(ctx, f)
+	}
+	if err != nil {
+		return nil, dupErr(err)
+	}
+	return connect.NewResponse(&metav1.SetDuplicateRatingFilterResponse{Filter: toRatingFilter(f)}), nil
 }
 
 func (h *Duplicates) GetDuplicate(ctx context.Context, req *connect.Request[metav1.GetDuplicateRequest]) (*connect.Response[metav1.GetDuplicateResponse], error) {

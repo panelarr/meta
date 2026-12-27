@@ -9,6 +9,7 @@
 package metav1
 
 import (
+	v1 "github.com/panelarr/meta/gen/panelarr/metadata/v1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -463,6 +464,230 @@ func (x *DuplicateVerdict) GetAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// Which entries' pairs are shown, rated and merged.
+type DuplicateRatingFilter struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The highest content rating. UNSPECIFIED: no limit. UNKNOWN is not a
+	// limit and is refused.
+	MaxContentRating v1.ContentRating `protobuf:"varint,1,opt,name=max_content_rating,json=maxContentRating,proto3,enum=panelarr.metadata.v1.ContentRating" json:"max_content_rating,omitempty"`
+	// Also leave out entries without a known content rating.
+	HideUnrated   bool `protobuf:"varint,2,opt,name=hide_unrated,json=hideUnrated,proto3" json:"hide_unrated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DuplicateRatingFilter) Reset() {
+	*x = DuplicateRatingFilter{}
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DuplicateRatingFilter) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DuplicateRatingFilter) ProtoMessage() {}
+
+func (x *DuplicateRatingFilter) ProtoReflect() protoreflect.Message {
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DuplicateRatingFilter.ProtoReflect.Descriptor instead.
+func (*DuplicateRatingFilter) Descriptor() ([]byte, []int) {
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DuplicateRatingFilter) GetMaxContentRating() v1.ContentRating {
+	if x != nil {
+		return x.MaxContentRating
+	}
+	return v1.ContentRating(0)
+}
+
+func (x *DuplicateRatingFilter) GetHideUnrated() bool {
+	if x != nil {
+		return x.HideUnrated
+	}
+	return false
+}
+
+type GetDuplicateRatingFilterRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDuplicateRatingFilterRequest) Reset() {
+	*x = GetDuplicateRatingFilterRequest{}
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDuplicateRatingFilterRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDuplicateRatingFilterRequest) ProtoMessage() {}
+
+func (x *GetDuplicateRatingFilterRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDuplicateRatingFilterRequest.ProtoReflect.Descriptor instead.
+func (*GetDuplicateRatingFilterRequest) Descriptor() ([]byte, []int) {
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{4}
+}
+
+type GetDuplicateRatingFilterResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Filter        *DuplicateRatingFilter `protobuf:"bytes,1,opt,name=filter,proto3" json:"filter,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDuplicateRatingFilterResponse) Reset() {
+	*x = GetDuplicateRatingFilterResponse{}
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDuplicateRatingFilterResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDuplicateRatingFilterResponse) ProtoMessage() {}
+
+func (x *GetDuplicateRatingFilterResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDuplicateRatingFilterResponse.ProtoReflect.Descriptor instead.
+func (*GetDuplicateRatingFilterResponse) Descriptor() ([]byte, []int) {
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *GetDuplicateRatingFilterResponse) GetFilter() *DuplicateRatingFilter {
+	if x != nil {
+		return x.Filter
+	}
+	return nil
+}
+
+type SetDuplicateRatingFilterRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Filter        *DuplicateRatingFilter `protobuf:"bytes,1,opt,name=filter,proto3" json:"filter,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetDuplicateRatingFilterRequest) Reset() {
+	*x = SetDuplicateRatingFilterRequest{}
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDuplicateRatingFilterRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDuplicateRatingFilterRequest) ProtoMessage() {}
+
+func (x *SetDuplicateRatingFilterRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDuplicateRatingFilterRequest.ProtoReflect.Descriptor instead.
+func (*SetDuplicateRatingFilterRequest) Descriptor() ([]byte, []int) {
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *SetDuplicateRatingFilterRequest) GetFilter() *DuplicateRatingFilter {
+	if x != nil {
+		return x.Filter
+	}
+	return nil
+}
+
+type SetDuplicateRatingFilterResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Filter        *DuplicateRatingFilter `protobuf:"bytes,1,opt,name=filter,proto3" json:"filter,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetDuplicateRatingFilterResponse) Reset() {
+	*x = SetDuplicateRatingFilterResponse{}
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDuplicateRatingFilterResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDuplicateRatingFilterResponse) ProtoMessage() {}
+
+func (x *SetDuplicateRatingFilterResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDuplicateRatingFilterResponse.ProtoReflect.Descriptor instead.
+func (*SetDuplicateRatingFilterResponse) Descriptor() ([]byte, []int) {
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SetDuplicateRatingFilterResponse) GetFilter() *DuplicateRatingFilter {
+	if x != nil {
+		return x.Filter
+	}
+	return nil
+}
+
 type ListDuplicatesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Default: open pairs.
@@ -471,15 +696,17 @@ type ListDuplicatesRequest struct {
 	// Only pairs the decision model rated.
 	JudgedOnly bool `protobuf:"varint,3,opt,name=judged_only,json=judgedOnly,proto3" json:"judged_only,omitempty"`
 	// 1..100, default 20.
-	PageSize      int32  `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	PageToken     string `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageSize  int32  `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken string `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// Used instead of the stored filter when set.
+	RatingFilter  *DuplicateRatingFilter `protobuf:"bytes,6,opt,name=rating_filter,json=ratingFilter,proto3" json:"rating_filter,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListDuplicatesRequest) Reset() {
 	*x = ListDuplicatesRequest{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[3]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -491,7 +718,7 @@ func (x *ListDuplicatesRequest) String() string {
 func (*ListDuplicatesRequest) ProtoMessage() {}
 
 func (x *ListDuplicatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[3]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -504,7 +731,7 @@ func (x *ListDuplicatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDuplicatesRequest.ProtoReflect.Descriptor instead.
 func (*ListDuplicatesRequest) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{3}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListDuplicatesRequest) GetStatus() DuplicateStatus {
@@ -542,18 +769,28 @@ func (x *ListDuplicatesRequest) GetPageToken() string {
 	return ""
 }
 
+func (x *ListDuplicatesRequest) GetRatingFilter() *DuplicateRatingFilter {
+	if x != nil {
+		return x.RatingFilter
+	}
+	return nil
+}
+
 type ListDuplicatesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Pairs         []*DuplicatePair       `protobuf:"bytes,1,rep,name=pairs,proto3" json:"pairs,omitempty"`
 	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
-	TotalSize     int64                  `protobuf:"varint,3,opt,name=total_size,json=totalSize,proto3" json:"total_size,omitempty"`
+	// Pairs that match the request and pass the rating filter.
+	TotalSize int64 `protobuf:"varint,3,opt,name=total_size,json=totalSize,proto3" json:"total_size,omitempty"`
+	// Pairs that match the request but the rating filter leaves out.
+	FilteredSize  int64 `protobuf:"varint,4,opt,name=filtered_size,json=filteredSize,proto3" json:"filtered_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListDuplicatesResponse) Reset() {
 	*x = ListDuplicatesResponse{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[4]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -565,7 +802,7 @@ func (x *ListDuplicatesResponse) String() string {
 func (*ListDuplicatesResponse) ProtoMessage() {}
 
 func (x *ListDuplicatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[4]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -578,7 +815,7 @@ func (x *ListDuplicatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDuplicatesResponse.ProtoReflect.Descriptor instead.
 func (*ListDuplicatesResponse) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{4}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListDuplicatesResponse) GetPairs() []*DuplicatePair {
@@ -602,6 +839,13 @@ func (x *ListDuplicatesResponse) GetTotalSize() int64 {
 	return 0
 }
 
+func (x *ListDuplicatesResponse) GetFilteredSize() int64 {
+	if x != nil {
+		return x.FilteredSize
+	}
+	return 0
+}
+
 type GetDuplicateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -611,7 +855,7 @@ type GetDuplicateRequest struct {
 
 func (x *GetDuplicateRequest) Reset() {
 	*x = GetDuplicateRequest{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[5]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -623,7 +867,7 @@ func (x *GetDuplicateRequest) String() string {
 func (*GetDuplicateRequest) ProtoMessage() {}
 
 func (x *GetDuplicateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[5]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -636,7 +880,7 @@ func (x *GetDuplicateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDuplicateRequest.ProtoReflect.Descriptor instead.
 func (*GetDuplicateRequest) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{5}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetDuplicateRequest) GetId() int64 {
@@ -655,7 +899,7 @@ type GetDuplicateResponse struct {
 
 func (x *GetDuplicateResponse) Reset() {
 	*x = GetDuplicateResponse{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[6]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -667,7 +911,7 @@ func (x *GetDuplicateResponse) String() string {
 func (*GetDuplicateResponse) ProtoMessage() {}
 
 func (x *GetDuplicateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[6]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -680,7 +924,7 @@ func (x *GetDuplicateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDuplicateResponse.ProtoReflect.Descriptor instead.
 func (*GetDuplicateResponse) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{6}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GetDuplicateResponse) GetPair() *DuplicatePair {
@@ -702,7 +946,7 @@ type ConfirmDuplicateRequest struct {
 
 func (x *ConfirmDuplicateRequest) Reset() {
 	*x = ConfirmDuplicateRequest{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[7]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -714,7 +958,7 @@ func (x *ConfirmDuplicateRequest) String() string {
 func (*ConfirmDuplicateRequest) ProtoMessage() {}
 
 func (x *ConfirmDuplicateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[7]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -727,7 +971,7 @@ func (x *ConfirmDuplicateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmDuplicateRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmDuplicateRequest) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{7}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ConfirmDuplicateRequest) GetId() int64 {
@@ -762,7 +1006,7 @@ type ConfirmDuplicateResponse struct {
 
 func (x *ConfirmDuplicateResponse) Reset() {
 	*x = ConfirmDuplicateResponse{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[8]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -774,7 +1018,7 @@ func (x *ConfirmDuplicateResponse) String() string {
 func (*ConfirmDuplicateResponse) ProtoMessage() {}
 
 func (x *ConfirmDuplicateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[8]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -787,7 +1031,7 @@ func (x *ConfirmDuplicateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmDuplicateResponse.ProtoReflect.Descriptor instead.
 func (*ConfirmDuplicateResponse) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{8}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ConfirmDuplicateResponse) GetPair() *DuplicatePair {
@@ -814,7 +1058,7 @@ type DismissDuplicateRequest struct {
 
 func (x *DismissDuplicateRequest) Reset() {
 	*x = DismissDuplicateRequest{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[9]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -826,7 +1070,7 @@ func (x *DismissDuplicateRequest) String() string {
 func (*DismissDuplicateRequest) ProtoMessage() {}
 
 func (x *DismissDuplicateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[9]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -839,7 +1083,7 @@ func (x *DismissDuplicateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissDuplicateRequest.ProtoReflect.Descriptor instead.
 func (*DismissDuplicateRequest) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{9}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DismissDuplicateRequest) GetId() int64 {
@@ -865,7 +1109,7 @@ type DismissDuplicateResponse struct {
 
 func (x *DismissDuplicateResponse) Reset() {
 	*x = DismissDuplicateResponse{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[10]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -877,7 +1121,7 @@ func (x *DismissDuplicateResponse) String() string {
 func (*DismissDuplicateResponse) ProtoMessage() {}
 
 func (x *DismissDuplicateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[10]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -890,7 +1134,7 @@ func (x *DismissDuplicateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DismissDuplicateResponse.ProtoReflect.Descriptor instead.
 func (*DismissDuplicateResponse) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{10}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DismissDuplicateResponse) GetPair() *DuplicatePair {
@@ -909,7 +1153,7 @@ type ReopenDuplicateRequest struct {
 
 func (x *ReopenDuplicateRequest) Reset() {
 	*x = ReopenDuplicateRequest{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[11]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -921,7 +1165,7 @@ func (x *ReopenDuplicateRequest) String() string {
 func (*ReopenDuplicateRequest) ProtoMessage() {}
 
 func (x *ReopenDuplicateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[11]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -934,7 +1178,7 @@ func (x *ReopenDuplicateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReopenDuplicateRequest.ProtoReflect.Descriptor instead.
 func (*ReopenDuplicateRequest) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{11}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ReopenDuplicateRequest) GetId() int64 {
@@ -953,7 +1197,7 @@ type ReopenDuplicateResponse struct {
 
 func (x *ReopenDuplicateResponse) Reset() {
 	*x = ReopenDuplicateResponse{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[12]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -965,7 +1209,7 @@ func (x *ReopenDuplicateResponse) String() string {
 func (*ReopenDuplicateResponse) ProtoMessage() {}
 
 func (x *ReopenDuplicateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[12]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -978,7 +1222,7 @@ func (x *ReopenDuplicateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReopenDuplicateResponse.ProtoReflect.Descriptor instead.
 func (*ReopenDuplicateResponse) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{12}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ReopenDuplicateResponse) GetPair() *DuplicatePair {
@@ -1013,7 +1257,7 @@ type DecisionJudgeSettings struct {
 
 func (x *DecisionJudgeSettings) Reset() {
 	*x = DecisionJudgeSettings{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[13]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1025,7 +1269,7 @@ func (x *DecisionJudgeSettings) String() string {
 func (*DecisionJudgeSettings) ProtoMessage() {}
 
 func (x *DecisionJudgeSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[13]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1038,7 +1282,7 @@ func (x *DecisionJudgeSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecisionJudgeSettings.ProtoReflect.Descriptor instead.
 func (*DecisionJudgeSettings) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{13}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *DecisionJudgeSettings) GetEnabled() bool {
@@ -1105,7 +1349,7 @@ type GetDecisionJudgeRequest struct {
 
 func (x *GetDecisionJudgeRequest) Reset() {
 	*x = GetDecisionJudgeRequest{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[14]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1117,7 +1361,7 @@ func (x *GetDecisionJudgeRequest) String() string {
 func (*GetDecisionJudgeRequest) ProtoMessage() {}
 
 func (x *GetDecisionJudgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[14]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1130,7 +1374,7 @@ func (x *GetDecisionJudgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDecisionJudgeRequest.ProtoReflect.Descriptor instead.
 func (*GetDecisionJudgeRequest) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{14}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{19}
 }
 
 type GetDecisionJudgeResponse struct {
@@ -1142,7 +1386,7 @@ type GetDecisionJudgeResponse struct {
 
 func (x *GetDecisionJudgeResponse) Reset() {
 	*x = GetDecisionJudgeResponse{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[15]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1154,7 +1398,7 @@ func (x *GetDecisionJudgeResponse) String() string {
 func (*GetDecisionJudgeResponse) ProtoMessage() {}
 
 func (x *GetDecisionJudgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[15]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1167,7 +1411,7 @@ func (x *GetDecisionJudgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDecisionJudgeResponse.ProtoReflect.Descriptor instead.
 func (*GetDecisionJudgeResponse) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{15}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetDecisionJudgeResponse) GetSettings() *DecisionJudgeSettings {
@@ -1186,7 +1430,7 @@ type PutDecisionJudgeRequest struct {
 
 func (x *PutDecisionJudgeRequest) Reset() {
 	*x = PutDecisionJudgeRequest{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[16]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1198,7 +1442,7 @@ func (x *PutDecisionJudgeRequest) String() string {
 func (*PutDecisionJudgeRequest) ProtoMessage() {}
 
 func (x *PutDecisionJudgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[16]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1211,7 +1455,7 @@ func (x *PutDecisionJudgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutDecisionJudgeRequest.ProtoReflect.Descriptor instead.
 func (*PutDecisionJudgeRequest) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{16}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *PutDecisionJudgeRequest) GetSettings() *DecisionJudgeSettings {
@@ -1230,7 +1474,7 @@ type PutDecisionJudgeResponse struct {
 
 func (x *PutDecisionJudgeResponse) Reset() {
 	*x = PutDecisionJudgeResponse{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[17]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1242,7 +1486,7 @@ func (x *PutDecisionJudgeResponse) String() string {
 func (*PutDecisionJudgeResponse) ProtoMessage() {}
 
 func (x *PutDecisionJudgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[17]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1255,7 +1499,7 @@ func (x *PutDecisionJudgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutDecisionJudgeResponse.ProtoReflect.Descriptor instead.
 func (*PutDecisionJudgeResponse) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{17}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PutDecisionJudgeResponse) GetSettings() *DecisionJudgeSettings {
@@ -1274,7 +1518,7 @@ type TestDecisionJudgeRequest struct {
 
 func (x *TestDecisionJudgeRequest) Reset() {
 	*x = TestDecisionJudgeRequest{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[18]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1286,7 +1530,7 @@ func (x *TestDecisionJudgeRequest) String() string {
 func (*TestDecisionJudgeRequest) ProtoMessage() {}
 
 func (x *TestDecisionJudgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[18]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1299,7 +1543,7 @@ func (x *TestDecisionJudgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestDecisionJudgeRequest.ProtoReflect.Descriptor instead.
 func (*TestDecisionJudgeRequest) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{18}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *TestDecisionJudgeRequest) GetSettings() *DecisionJudgeSettings {
@@ -1321,7 +1565,7 @@ type TestDecisionJudgeResponse struct {
 
 func (x *TestDecisionJudgeResponse) Reset() {
 	*x = TestDecisionJudgeResponse{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[19]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1333,7 +1577,7 @@ func (x *TestDecisionJudgeResponse) String() string {
 func (*TestDecisionJudgeResponse) ProtoMessage() {}
 
 func (x *TestDecisionJudgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[19]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1346,7 +1590,7 @@ func (x *TestDecisionJudgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestDecisionJudgeResponse.ProtoReflect.Descriptor instead.
 func (*TestDecisionJudgeResponse) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{19}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *TestDecisionJudgeResponse) GetOk() bool {
@@ -1378,7 +1622,7 @@ type ResetDecisionJudgeRequest struct {
 
 func (x *ResetDecisionJudgeRequest) Reset() {
 	*x = ResetDecisionJudgeRequest{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[20]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1390,7 +1634,7 @@ func (x *ResetDecisionJudgeRequest) String() string {
 func (*ResetDecisionJudgeRequest) ProtoMessage() {}
 
 func (x *ResetDecisionJudgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[20]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1403,7 +1647,7 @@ func (x *ResetDecisionJudgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetDecisionJudgeRequest.ProtoReflect.Descriptor instead.
 func (*ResetDecisionJudgeRequest) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{20}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{25}
 }
 
 type ResetDecisionJudgeResponse struct {
@@ -1415,7 +1659,7 @@ type ResetDecisionJudgeResponse struct {
 
 func (x *ResetDecisionJudgeResponse) Reset() {
 	*x = ResetDecisionJudgeResponse{}
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[21]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1427,7 +1671,7 @@ func (x *ResetDecisionJudgeResponse) String() string {
 func (*ResetDecisionJudgeResponse) ProtoMessage() {}
 
 func (x *ResetDecisionJudgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[21]
+	mi := &file_panelarr_meta_v1_duplicates_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1440,7 +1684,7 @@ func (x *ResetDecisionJudgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetDecisionJudgeResponse.ProtoReflect.Descriptor instead.
 func (*ResetDecisionJudgeResponse) Descriptor() ([]byte, []int) {
-	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{21}
+	return file_panelarr_meta_v1_duplicates_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ResetDecisionJudgeResponse) GetSettings() *DecisionJudgeSettings {
@@ -1454,7 +1698,7 @@ var File_panelarr_meta_v1_duplicates_proto protoreflect.FileDescriptor
 
 const file_panelarr_meta_v1_duplicates_proto_rawDesc = "" +
 	"\n" +
-	"!panelarr/meta/v1/duplicates.proto\x12\x10panelarr.meta.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bpanelarr/meta/v1/meta.proto\"\xc2\x04\n" +
+	"!panelarr/meta/v1/duplicates.proto\x12\x10panelarr.meta.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bpanelarr/meta/v1/meta.proto\x1a panelarr/metadata/v1/entry.proto\"\xc2\x04\n" +
 	"\rDuplicatePair\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x127\n" +
 	"\aentry_a\x18\x02 \x01(\v2\x1e.panelarr.meta.v1.EntrySummaryR\x06entryA\x127\n" +
@@ -1504,7 +1748,17 @@ const file_panelarr_meta_v1_duplicates_proto_rawDesc = "" +
 	"\x02at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x1a@\n" +
 	"\x12ProbabilitiesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x01R\x05value:\x028\x01\"\xcc\x01\n" +
+	"\x05value\x18\x02 \x01(\x01R\x05value:\x028\x01\"\x8d\x01\n" +
+	"\x15DuplicateRatingFilter\x12Q\n" +
+	"\x12max_content_rating\x18\x01 \x01(\x0e2#.panelarr.metadata.v1.ContentRatingR\x10maxContentRating\x12!\n" +
+	"\fhide_unrated\x18\x02 \x01(\bR\vhideUnrated\"!\n" +
+	"\x1fGetDuplicateRatingFilterRequest\"c\n" +
+	" GetDuplicateRatingFilterResponse\x12?\n" +
+	"\x06filter\x18\x01 \x01(\v2'.panelarr.meta.v1.DuplicateRatingFilterR\x06filter\"b\n" +
+	"\x1fSetDuplicateRatingFilterRequest\x12?\n" +
+	"\x06filter\x18\x01 \x01(\v2'.panelarr.meta.v1.DuplicateRatingFilterR\x06filter\"c\n" +
+	" SetDuplicateRatingFilterResponse\x12?\n" +
+	"\x06filter\x18\x01 \x01(\v2'.panelarr.meta.v1.DuplicateRatingFilterR\x06filter\"\x9a\x02\n" +
 	"\x15ListDuplicatesRequest\x129\n" +
 	"\x06status\x18\x01 \x01(\x0e2!.panelarr.meta.v1.DuplicateStatusR\x06status\x12\x1b\n" +
 	"\tmin_score\x18\x02 \x01(\x01R\bminScore\x12\x1f\n" +
@@ -1512,12 +1766,14 @@ const file_panelarr_meta_v1_duplicates_proto_rawDesc = "" +
 	"judgedOnly\x12\x1b\n" +
 	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x05 \x01(\tR\tpageToken\"\x96\x01\n" +
+	"page_token\x18\x05 \x01(\tR\tpageToken\x12L\n" +
+	"\rrating_filter\x18\x06 \x01(\v2'.panelarr.meta.v1.DuplicateRatingFilterR\fratingFilter\"\xbb\x01\n" +
 	"\x16ListDuplicatesResponse\x125\n" +
 	"\x05pairs\x18\x01 \x03(\v2\x1f.panelarr.meta.v1.DuplicatePairR\x05pairs\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12\x1d\n" +
 	"\n" +
-	"total_size\x18\x03 \x01(\x03R\ttotalSize\"%\n" +
+	"total_size\x18\x03 \x01(\x03R\ttotalSize\x12#\n" +
+	"\rfiltered_size\x18\x04 \x01(\x03R\ffilteredSize\"%\n" +
 	"\x13GetDuplicateRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\"K\n" +
 	"\x14GetDuplicateResponse\x123\n" +
@@ -1567,14 +1823,15 @@ const file_panelarr_meta_v1_duplicates_proto_rawDesc = "" +
 	"\x1cDUPLICATE_STATUS_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15DUPLICATE_STATUS_OPEN\x10\x01\x12\x1e\n" +
 	"\x1aDUPLICATE_STATUS_CONFIRMED\x10\x02\x12\x1e\n" +
-	"\x1aDUPLICATE_STATUS_DISMISSED\x10\x032\xbd\n" +
-	"\n" +
+	"\x1aDUPLICATE_STATUS_DISMISSED\x10\x032\x9e\r\n" +
 	"\x15MetaDuplicatesService\x12\x81\x01\n" +
 	"\x0eListDuplicates\x12'.panelarr.meta.v1.ListDuplicatesRequest\x1a(.panelarr.meta.v1.ListDuplicatesResponse\"\x1c\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/admin/duplicates\x12\x80\x01\n" +
 	"\fGetDuplicate\x12%.panelarr.meta.v1.GetDuplicateRequest\x1a&.panelarr.meta.v1.GetDuplicateResponse\"!\x82\xd3\xe4\x93\x02\x1b\x12\x19/v1/admin/duplicates/{id}\x12\x97\x01\n" +
 	"\x10ConfirmDuplicate\x12).panelarr.meta.v1.ConfirmDuplicateRequest\x1a*.panelarr.meta.v1.ConfirmDuplicateResponse\",\x82\xd3\xe4\x93\x02&:\x01*\"!/v1/admin/duplicates/{id}:confirm\x12\x97\x01\n" +
 	"\x10DismissDuplicate\x12).panelarr.meta.v1.DismissDuplicateRequest\x1a*.panelarr.meta.v1.DismissDuplicateResponse\",\x82\xd3\xe4\x93\x02&:\x01*\"!/v1/admin/duplicates/{id}:dismiss\x12\x93\x01\n" +
-	"\x0fReopenDuplicate\x12(.panelarr.meta.v1.ReopenDuplicateRequest\x1a).panelarr.meta.v1.ReopenDuplicateResponse\"+\x82\xd3\xe4\x93\x02%:\x01*\" /v1/admin/duplicates/{id}:reopen\x12\x8b\x01\n" +
+	"\x0fReopenDuplicate\x12(.panelarr.meta.v1.ReopenDuplicateRequest\x1a).panelarr.meta.v1.ReopenDuplicateResponse\"+\x82\xd3\xe4\x93\x02%:\x01*\" /v1/admin/duplicates/{id}:reopen\x12\xac\x01\n" +
+	"\x18GetDuplicateRatingFilter\x121.panelarr.meta.v1.GetDuplicateRatingFilterRequest\x1a2.panelarr.meta.v1.GetDuplicateRatingFilterResponse\")\x82\xd3\xe4\x93\x02#\x12!/v1/admin/duplicate-rating-filter\x12\xaf\x01\n" +
+	"\x18SetDuplicateRatingFilter\x121.panelarr.meta.v1.SetDuplicateRatingFilterRequest\x1a2.panelarr.meta.v1.SetDuplicateRatingFilterResponse\",\x82\xd3\xe4\x93\x02&:\x01*\x1a!/v1/admin/duplicate-rating-filter\x12\x8b\x01\n" +
 	"\x10GetDecisionJudge\x12).panelarr.meta.v1.GetDecisionJudgeRequest\x1a*.panelarr.meta.v1.GetDecisionJudgeResponse\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/admin/decision-judge\x12\x8e\x01\n" +
 	"\x10PutDecisionJudge\x12).panelarr.meta.v1.PutDecisionJudgeRequest\x1a*.panelarr.meta.v1.PutDecisionJudgeResponse\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\x1a\x18/v1/admin/decision-judge\x12\x96\x01\n" +
 	"\x11TestDecisionJudge\x12*.panelarr.meta.v1.TestDecisionJudgeRequest\x1a+.panelarr.meta.v1.TestDecisionJudgeResponse\"(\x82\xd3\xe4\x93\x02\":\x01*\"\x1d/v1/admin/decision-judge:test\x12\x9a\x01\n" +
@@ -1594,81 +1851,96 @@ func file_panelarr_meta_v1_duplicates_proto_rawDescGZIP() []byte {
 }
 
 var file_panelarr_meta_v1_duplicates_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_panelarr_meta_v1_duplicates_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_panelarr_meta_v1_duplicates_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_panelarr_meta_v1_duplicates_proto_goTypes = []any{
-	(DuplicateStatus)(0),               // 0: panelarr.meta.v1.DuplicateStatus
-	(*DuplicatePair)(nil),              // 1: panelarr.meta.v1.DuplicatePair
-	(*DuplicateSignals)(nil),           // 2: panelarr.meta.v1.DuplicateSignals
-	(*DuplicateVerdict)(nil),           // 3: panelarr.meta.v1.DuplicateVerdict
-	(*ListDuplicatesRequest)(nil),      // 4: panelarr.meta.v1.ListDuplicatesRequest
-	(*ListDuplicatesResponse)(nil),     // 5: panelarr.meta.v1.ListDuplicatesResponse
-	(*GetDuplicateRequest)(nil),        // 6: panelarr.meta.v1.GetDuplicateRequest
-	(*GetDuplicateResponse)(nil),       // 7: panelarr.meta.v1.GetDuplicateResponse
-	(*ConfirmDuplicateRequest)(nil),    // 8: panelarr.meta.v1.ConfirmDuplicateRequest
-	(*ConfirmDuplicateResponse)(nil),   // 9: panelarr.meta.v1.ConfirmDuplicateResponse
-	(*DismissDuplicateRequest)(nil),    // 10: panelarr.meta.v1.DismissDuplicateRequest
-	(*DismissDuplicateResponse)(nil),   // 11: panelarr.meta.v1.DismissDuplicateResponse
-	(*ReopenDuplicateRequest)(nil),     // 12: panelarr.meta.v1.ReopenDuplicateRequest
-	(*ReopenDuplicateResponse)(nil),    // 13: panelarr.meta.v1.ReopenDuplicateResponse
-	(*DecisionJudgeSettings)(nil),      // 14: panelarr.meta.v1.DecisionJudgeSettings
-	(*GetDecisionJudgeRequest)(nil),    // 15: panelarr.meta.v1.GetDecisionJudgeRequest
-	(*GetDecisionJudgeResponse)(nil),   // 16: panelarr.meta.v1.GetDecisionJudgeResponse
-	(*PutDecisionJudgeRequest)(nil),    // 17: panelarr.meta.v1.PutDecisionJudgeRequest
-	(*PutDecisionJudgeResponse)(nil),   // 18: panelarr.meta.v1.PutDecisionJudgeResponse
-	(*TestDecisionJudgeRequest)(nil),   // 19: panelarr.meta.v1.TestDecisionJudgeRequest
-	(*TestDecisionJudgeResponse)(nil),  // 20: panelarr.meta.v1.TestDecisionJudgeResponse
-	(*ResetDecisionJudgeRequest)(nil),  // 21: panelarr.meta.v1.ResetDecisionJudgeRequest
-	(*ResetDecisionJudgeResponse)(nil), // 22: panelarr.meta.v1.ResetDecisionJudgeResponse
-	nil,                                // 23: panelarr.meta.v1.DuplicateVerdict.ProbabilitiesEntry
-	(*EntrySummary)(nil),               // 24: panelarr.meta.v1.EntrySummary
-	(*timestamppb.Timestamp)(nil),      // 25: google.protobuf.Timestamp
+	(DuplicateStatus)(0),                     // 0: panelarr.meta.v1.DuplicateStatus
+	(*DuplicatePair)(nil),                    // 1: panelarr.meta.v1.DuplicatePair
+	(*DuplicateSignals)(nil),                 // 2: panelarr.meta.v1.DuplicateSignals
+	(*DuplicateVerdict)(nil),                 // 3: panelarr.meta.v1.DuplicateVerdict
+	(*DuplicateRatingFilter)(nil),            // 4: panelarr.meta.v1.DuplicateRatingFilter
+	(*GetDuplicateRatingFilterRequest)(nil),  // 5: panelarr.meta.v1.GetDuplicateRatingFilterRequest
+	(*GetDuplicateRatingFilterResponse)(nil), // 6: panelarr.meta.v1.GetDuplicateRatingFilterResponse
+	(*SetDuplicateRatingFilterRequest)(nil),  // 7: panelarr.meta.v1.SetDuplicateRatingFilterRequest
+	(*SetDuplicateRatingFilterResponse)(nil), // 8: panelarr.meta.v1.SetDuplicateRatingFilterResponse
+	(*ListDuplicatesRequest)(nil),            // 9: panelarr.meta.v1.ListDuplicatesRequest
+	(*ListDuplicatesResponse)(nil),           // 10: panelarr.meta.v1.ListDuplicatesResponse
+	(*GetDuplicateRequest)(nil),              // 11: panelarr.meta.v1.GetDuplicateRequest
+	(*GetDuplicateResponse)(nil),             // 12: panelarr.meta.v1.GetDuplicateResponse
+	(*ConfirmDuplicateRequest)(nil),          // 13: panelarr.meta.v1.ConfirmDuplicateRequest
+	(*ConfirmDuplicateResponse)(nil),         // 14: panelarr.meta.v1.ConfirmDuplicateResponse
+	(*DismissDuplicateRequest)(nil),          // 15: panelarr.meta.v1.DismissDuplicateRequest
+	(*DismissDuplicateResponse)(nil),         // 16: panelarr.meta.v1.DismissDuplicateResponse
+	(*ReopenDuplicateRequest)(nil),           // 17: panelarr.meta.v1.ReopenDuplicateRequest
+	(*ReopenDuplicateResponse)(nil),          // 18: panelarr.meta.v1.ReopenDuplicateResponse
+	(*DecisionJudgeSettings)(nil),            // 19: panelarr.meta.v1.DecisionJudgeSettings
+	(*GetDecisionJudgeRequest)(nil),          // 20: panelarr.meta.v1.GetDecisionJudgeRequest
+	(*GetDecisionJudgeResponse)(nil),         // 21: panelarr.meta.v1.GetDecisionJudgeResponse
+	(*PutDecisionJudgeRequest)(nil),          // 22: panelarr.meta.v1.PutDecisionJudgeRequest
+	(*PutDecisionJudgeResponse)(nil),         // 23: panelarr.meta.v1.PutDecisionJudgeResponse
+	(*TestDecisionJudgeRequest)(nil),         // 24: panelarr.meta.v1.TestDecisionJudgeRequest
+	(*TestDecisionJudgeResponse)(nil),        // 25: panelarr.meta.v1.TestDecisionJudgeResponse
+	(*ResetDecisionJudgeRequest)(nil),        // 26: panelarr.meta.v1.ResetDecisionJudgeRequest
+	(*ResetDecisionJudgeResponse)(nil),       // 27: panelarr.meta.v1.ResetDecisionJudgeResponse
+	nil,                                      // 28: panelarr.meta.v1.DuplicateVerdict.ProbabilitiesEntry
+	(*EntrySummary)(nil),                     // 29: panelarr.meta.v1.EntrySummary
+	(*timestamppb.Timestamp)(nil),            // 30: google.protobuf.Timestamp
+	(v1.ContentRating)(0),                    // 31: panelarr.metadata.v1.ContentRating
 }
 var file_panelarr_meta_v1_duplicates_proto_depIdxs = []int32{
-	24, // 0: panelarr.meta.v1.DuplicatePair.entry_a:type_name -> panelarr.meta.v1.EntrySummary
-	24, // 1: panelarr.meta.v1.DuplicatePair.entry_b:type_name -> panelarr.meta.v1.EntrySummary
+	29, // 0: panelarr.meta.v1.DuplicatePair.entry_a:type_name -> panelarr.meta.v1.EntrySummary
+	29, // 1: panelarr.meta.v1.DuplicatePair.entry_b:type_name -> panelarr.meta.v1.EntrySummary
 	0,  // 2: panelarr.meta.v1.DuplicatePair.status:type_name -> panelarr.meta.v1.DuplicateStatus
 	2,  // 3: panelarr.meta.v1.DuplicatePair.signals:type_name -> panelarr.meta.v1.DuplicateSignals
 	3,  // 4: panelarr.meta.v1.DuplicatePair.verdict:type_name -> panelarr.meta.v1.DuplicateVerdict
-	25, // 5: panelarr.meta.v1.DuplicatePair.created_at:type_name -> google.protobuf.Timestamp
-	25, // 6: panelarr.meta.v1.DuplicatePair.updated_at:type_name -> google.protobuf.Timestamp
-	25, // 7: panelarr.meta.v1.DuplicatePair.decided_at:type_name -> google.protobuf.Timestamp
-	23, // 8: panelarr.meta.v1.DuplicateVerdict.probabilities:type_name -> panelarr.meta.v1.DuplicateVerdict.ProbabilitiesEntry
-	25, // 9: panelarr.meta.v1.DuplicateVerdict.at:type_name -> google.protobuf.Timestamp
-	0,  // 10: panelarr.meta.v1.ListDuplicatesRequest.status:type_name -> panelarr.meta.v1.DuplicateStatus
-	1,  // 11: panelarr.meta.v1.ListDuplicatesResponse.pairs:type_name -> panelarr.meta.v1.DuplicatePair
-	1,  // 12: panelarr.meta.v1.GetDuplicateResponse.pair:type_name -> panelarr.meta.v1.DuplicatePair
-	1,  // 13: panelarr.meta.v1.ConfirmDuplicateResponse.pair:type_name -> panelarr.meta.v1.DuplicatePair
-	1,  // 14: panelarr.meta.v1.DismissDuplicateResponse.pair:type_name -> panelarr.meta.v1.DuplicatePair
-	1,  // 15: panelarr.meta.v1.ReopenDuplicateResponse.pair:type_name -> panelarr.meta.v1.DuplicatePair
-	14, // 16: panelarr.meta.v1.GetDecisionJudgeResponse.settings:type_name -> panelarr.meta.v1.DecisionJudgeSettings
-	14, // 17: panelarr.meta.v1.PutDecisionJudgeRequest.settings:type_name -> panelarr.meta.v1.DecisionJudgeSettings
-	14, // 18: panelarr.meta.v1.PutDecisionJudgeResponse.settings:type_name -> panelarr.meta.v1.DecisionJudgeSettings
-	14, // 19: panelarr.meta.v1.TestDecisionJudgeRequest.settings:type_name -> panelarr.meta.v1.DecisionJudgeSettings
-	3,  // 20: panelarr.meta.v1.TestDecisionJudgeResponse.verdict:type_name -> panelarr.meta.v1.DuplicateVerdict
-	14, // 21: panelarr.meta.v1.ResetDecisionJudgeResponse.settings:type_name -> panelarr.meta.v1.DecisionJudgeSettings
-	4,  // 22: panelarr.meta.v1.MetaDuplicatesService.ListDuplicates:input_type -> panelarr.meta.v1.ListDuplicatesRequest
-	6,  // 23: panelarr.meta.v1.MetaDuplicatesService.GetDuplicate:input_type -> panelarr.meta.v1.GetDuplicateRequest
-	8,  // 24: panelarr.meta.v1.MetaDuplicatesService.ConfirmDuplicate:input_type -> panelarr.meta.v1.ConfirmDuplicateRequest
-	10, // 25: panelarr.meta.v1.MetaDuplicatesService.DismissDuplicate:input_type -> panelarr.meta.v1.DismissDuplicateRequest
-	12, // 26: panelarr.meta.v1.MetaDuplicatesService.ReopenDuplicate:input_type -> panelarr.meta.v1.ReopenDuplicateRequest
-	15, // 27: panelarr.meta.v1.MetaDuplicatesService.GetDecisionJudge:input_type -> panelarr.meta.v1.GetDecisionJudgeRequest
-	17, // 28: panelarr.meta.v1.MetaDuplicatesService.PutDecisionJudge:input_type -> panelarr.meta.v1.PutDecisionJudgeRequest
-	19, // 29: panelarr.meta.v1.MetaDuplicatesService.TestDecisionJudge:input_type -> panelarr.meta.v1.TestDecisionJudgeRequest
-	21, // 30: panelarr.meta.v1.MetaDuplicatesService.ResetDecisionJudge:input_type -> panelarr.meta.v1.ResetDecisionJudgeRequest
-	5,  // 31: panelarr.meta.v1.MetaDuplicatesService.ListDuplicates:output_type -> panelarr.meta.v1.ListDuplicatesResponse
-	7,  // 32: panelarr.meta.v1.MetaDuplicatesService.GetDuplicate:output_type -> panelarr.meta.v1.GetDuplicateResponse
-	9,  // 33: panelarr.meta.v1.MetaDuplicatesService.ConfirmDuplicate:output_type -> panelarr.meta.v1.ConfirmDuplicateResponse
-	11, // 34: panelarr.meta.v1.MetaDuplicatesService.DismissDuplicate:output_type -> panelarr.meta.v1.DismissDuplicateResponse
-	13, // 35: panelarr.meta.v1.MetaDuplicatesService.ReopenDuplicate:output_type -> panelarr.meta.v1.ReopenDuplicateResponse
-	16, // 36: panelarr.meta.v1.MetaDuplicatesService.GetDecisionJudge:output_type -> panelarr.meta.v1.GetDecisionJudgeResponse
-	18, // 37: panelarr.meta.v1.MetaDuplicatesService.PutDecisionJudge:output_type -> panelarr.meta.v1.PutDecisionJudgeResponse
-	20, // 38: panelarr.meta.v1.MetaDuplicatesService.TestDecisionJudge:output_type -> panelarr.meta.v1.TestDecisionJudgeResponse
-	22, // 39: panelarr.meta.v1.MetaDuplicatesService.ResetDecisionJudge:output_type -> panelarr.meta.v1.ResetDecisionJudgeResponse
-	31, // [31:40] is the sub-list for method output_type
-	22, // [22:31] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	30, // 5: panelarr.meta.v1.DuplicatePair.created_at:type_name -> google.protobuf.Timestamp
+	30, // 6: panelarr.meta.v1.DuplicatePair.updated_at:type_name -> google.protobuf.Timestamp
+	30, // 7: panelarr.meta.v1.DuplicatePair.decided_at:type_name -> google.protobuf.Timestamp
+	28, // 8: panelarr.meta.v1.DuplicateVerdict.probabilities:type_name -> panelarr.meta.v1.DuplicateVerdict.ProbabilitiesEntry
+	30, // 9: panelarr.meta.v1.DuplicateVerdict.at:type_name -> google.protobuf.Timestamp
+	31, // 10: panelarr.meta.v1.DuplicateRatingFilter.max_content_rating:type_name -> panelarr.metadata.v1.ContentRating
+	4,  // 11: panelarr.meta.v1.GetDuplicateRatingFilterResponse.filter:type_name -> panelarr.meta.v1.DuplicateRatingFilter
+	4,  // 12: panelarr.meta.v1.SetDuplicateRatingFilterRequest.filter:type_name -> panelarr.meta.v1.DuplicateRatingFilter
+	4,  // 13: panelarr.meta.v1.SetDuplicateRatingFilterResponse.filter:type_name -> panelarr.meta.v1.DuplicateRatingFilter
+	0,  // 14: panelarr.meta.v1.ListDuplicatesRequest.status:type_name -> panelarr.meta.v1.DuplicateStatus
+	4,  // 15: panelarr.meta.v1.ListDuplicatesRequest.rating_filter:type_name -> panelarr.meta.v1.DuplicateRatingFilter
+	1,  // 16: panelarr.meta.v1.ListDuplicatesResponse.pairs:type_name -> panelarr.meta.v1.DuplicatePair
+	1,  // 17: panelarr.meta.v1.GetDuplicateResponse.pair:type_name -> panelarr.meta.v1.DuplicatePair
+	1,  // 18: panelarr.meta.v1.ConfirmDuplicateResponse.pair:type_name -> panelarr.meta.v1.DuplicatePair
+	1,  // 19: panelarr.meta.v1.DismissDuplicateResponse.pair:type_name -> panelarr.meta.v1.DuplicatePair
+	1,  // 20: panelarr.meta.v1.ReopenDuplicateResponse.pair:type_name -> panelarr.meta.v1.DuplicatePair
+	19, // 21: panelarr.meta.v1.GetDecisionJudgeResponse.settings:type_name -> panelarr.meta.v1.DecisionJudgeSettings
+	19, // 22: panelarr.meta.v1.PutDecisionJudgeRequest.settings:type_name -> panelarr.meta.v1.DecisionJudgeSettings
+	19, // 23: panelarr.meta.v1.PutDecisionJudgeResponse.settings:type_name -> panelarr.meta.v1.DecisionJudgeSettings
+	19, // 24: panelarr.meta.v1.TestDecisionJudgeRequest.settings:type_name -> panelarr.meta.v1.DecisionJudgeSettings
+	3,  // 25: panelarr.meta.v1.TestDecisionJudgeResponse.verdict:type_name -> panelarr.meta.v1.DuplicateVerdict
+	19, // 26: panelarr.meta.v1.ResetDecisionJudgeResponse.settings:type_name -> panelarr.meta.v1.DecisionJudgeSettings
+	9,  // 27: panelarr.meta.v1.MetaDuplicatesService.ListDuplicates:input_type -> panelarr.meta.v1.ListDuplicatesRequest
+	11, // 28: panelarr.meta.v1.MetaDuplicatesService.GetDuplicate:input_type -> panelarr.meta.v1.GetDuplicateRequest
+	13, // 29: panelarr.meta.v1.MetaDuplicatesService.ConfirmDuplicate:input_type -> panelarr.meta.v1.ConfirmDuplicateRequest
+	15, // 30: panelarr.meta.v1.MetaDuplicatesService.DismissDuplicate:input_type -> panelarr.meta.v1.DismissDuplicateRequest
+	17, // 31: panelarr.meta.v1.MetaDuplicatesService.ReopenDuplicate:input_type -> panelarr.meta.v1.ReopenDuplicateRequest
+	5,  // 32: panelarr.meta.v1.MetaDuplicatesService.GetDuplicateRatingFilter:input_type -> panelarr.meta.v1.GetDuplicateRatingFilterRequest
+	7,  // 33: panelarr.meta.v1.MetaDuplicatesService.SetDuplicateRatingFilter:input_type -> panelarr.meta.v1.SetDuplicateRatingFilterRequest
+	20, // 34: panelarr.meta.v1.MetaDuplicatesService.GetDecisionJudge:input_type -> panelarr.meta.v1.GetDecisionJudgeRequest
+	22, // 35: panelarr.meta.v1.MetaDuplicatesService.PutDecisionJudge:input_type -> panelarr.meta.v1.PutDecisionJudgeRequest
+	24, // 36: panelarr.meta.v1.MetaDuplicatesService.TestDecisionJudge:input_type -> panelarr.meta.v1.TestDecisionJudgeRequest
+	26, // 37: panelarr.meta.v1.MetaDuplicatesService.ResetDecisionJudge:input_type -> panelarr.meta.v1.ResetDecisionJudgeRequest
+	10, // 38: panelarr.meta.v1.MetaDuplicatesService.ListDuplicates:output_type -> panelarr.meta.v1.ListDuplicatesResponse
+	12, // 39: panelarr.meta.v1.MetaDuplicatesService.GetDuplicate:output_type -> panelarr.meta.v1.GetDuplicateResponse
+	14, // 40: panelarr.meta.v1.MetaDuplicatesService.ConfirmDuplicate:output_type -> panelarr.meta.v1.ConfirmDuplicateResponse
+	16, // 41: panelarr.meta.v1.MetaDuplicatesService.DismissDuplicate:output_type -> panelarr.meta.v1.DismissDuplicateResponse
+	18, // 42: panelarr.meta.v1.MetaDuplicatesService.ReopenDuplicate:output_type -> panelarr.meta.v1.ReopenDuplicateResponse
+	6,  // 43: panelarr.meta.v1.MetaDuplicatesService.GetDuplicateRatingFilter:output_type -> panelarr.meta.v1.GetDuplicateRatingFilterResponse
+	8,  // 44: panelarr.meta.v1.MetaDuplicatesService.SetDuplicateRatingFilter:output_type -> panelarr.meta.v1.SetDuplicateRatingFilterResponse
+	21, // 45: panelarr.meta.v1.MetaDuplicatesService.GetDecisionJudge:output_type -> panelarr.meta.v1.GetDecisionJudgeResponse
+	23, // 46: panelarr.meta.v1.MetaDuplicatesService.PutDecisionJudge:output_type -> panelarr.meta.v1.PutDecisionJudgeResponse
+	25, // 47: panelarr.meta.v1.MetaDuplicatesService.TestDecisionJudge:output_type -> panelarr.meta.v1.TestDecisionJudgeResponse
+	27, // 48: panelarr.meta.v1.MetaDuplicatesService.ResetDecisionJudge:output_type -> panelarr.meta.v1.ResetDecisionJudgeResponse
+	38, // [38:49] is the sub-list for method output_type
+	27, // [27:38] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_panelarr_meta_v1_duplicates_proto_init() }
@@ -1683,7 +1955,7 @@ func file_panelarr_meta_v1_duplicates_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_panelarr_meta_v1_duplicates_proto_rawDesc), len(file_panelarr_meta_v1_duplicates_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   23,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

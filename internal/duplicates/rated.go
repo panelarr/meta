@@ -40,6 +40,9 @@ const (
 	SkipTooLarge   = "too_large"
 	SkipDismissed  = "dismissed"
 	SkipRatedLower = "rated_lower"
+	// SkipAboveLimit counts groups the rating filter came to leave out
+	// while the run was under way.
+	SkipAboveLimit = "above_limit"
 	// SkipChanged counts pairs, not groups: the verdict is about entries
 	// that have changed since.
 	SkipChanged = "changed"
@@ -49,6 +52,7 @@ var skipTexts = map[string]string{
 	SkipTooLarge:       fmt.Sprintf("the group has more than %d entries", MaxGroup),
 	SkipDismissed:      "two of the entries were dismissed as different works",
 	SkipRatedLower:     "two of the entries have a rating that doesn't qualify",
+	SkipAboveLimit:     "the rating filter leaves out one of the entries",
 	SkipChanged:        "an entry changed during the run",
 	SkipRelated:        "two of the entries are related works",
 	SkipConflictingIDs: "two of the entries have different IDs at another site",
@@ -148,7 +152,12 @@ func (s *Service) MergeRated(ctx context.Context, opts MergeOptions, progress fu
 	if opts.MinSame < 50 || opts.MinSame > 100 {
 		return rep, fmt.Errorf("%w: min_same must be 50..100", jobs.ErrInvalidParam)
 	}
-	groups, err := s.ratedGroups(ctx, opts.MinSame, &rep)
+	filter, err := s.RatingFilter(ctx)
+	if err != nil {
+		return rep, err
+	}
+	noteRatingFilter(filter, note)
+	groups, err := s.ratedGroups(ctx, opts.MinSame, filter.Ratings(), &rep)
 	if err != nil {
 		return rep, err
 	}
@@ -221,10 +230,14 @@ func (s *Service) expect(ctx context.Context, groups []*group, opts MergeOptions
 	return left, nil
 }
 
-// ratedGroups finds the qualifying pairs and groups them.
-func (s *Service) ratedGroups(ctx context.Context, minSame int64, rep *MergeReport) ([]*group, error) {
-	rows, err := s.st.Pool.Query(ctx, `SELECT id, entry_a, entry_b, pair_hash, verdict FROM duplicate_candidates
-		WHERE status = 'open' AND verdict IS NOT NULL ORDER BY id`)
+// ratedGroups finds the qualifying pairs and groups them. Pairs with an entry
+// outside ratings, when it isn't empty, are not looked at.
+func (s *Service) ratedGroups(ctx context.Context, minSame int64, ratings []string, rep *MergeReport) ([]*group, error) {
+	rows, err := s.st.Pool.Query(ctx, `SELECT id, entry_a, entry_b, pair_hash, verdict FROM duplicate_candidates c
+		WHERE status = 'open' AND verdict IS NOT NULL
+			AND (cardinality($1::text[]) = 0 OR NOT EXISTS (SELECT 1 FROM entries e
+				WHERE e.id IN (c.entry_a, c.entry_b) AND e.content_rating <> ALL($1::text[])))
+		ORDER BY id`, ratings)
 	if err != nil {
 		return nil, err
 	}
@@ -306,6 +319,9 @@ func (s *Service) mergeGroup(ctx context.Context, g *group, opts MergeOptions) (
 			Note: fmt.Sprintf("rated %s%% the same work (merging from %d%%)", percent(p.verdict.Same), opts.MinSame)})
 	}
 	_, _, err = s.merge(ctx, g.entries, func(ctx context.Context, tx db.DBTX, ids []uuid.UUID) (uuid.UUID, error) {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtext($1))`, ratingFilterLock); err != nil {
+			return uuid.Nil, err
+		}
 		var err error
 		if skip, err = s.checkGroup(ctx, tx, g, opts.MinSame); err != nil {
 			return uuid.Nil, err
@@ -325,6 +341,12 @@ func (s *Service) mergeGroup(ctx context.Context, g *group, opts MergeOptions) (
 // merged without a person, or "". Every two of its entries count, not only
 // the pairs that connect them.
 func (s *Service) checkGroup(ctx context.Context, tx db.DBTX, g *group, minSame int64) (string, error) {
+	// The filter may have changed since the run started.
+	if ok, err := allows(ctx, tx, g.entries); err != nil {
+		return "", err
+	} else if !ok {
+		return SkipAboveLimit, nil
+	}
 	if len(g.entries) > MaxGroup {
 		return SkipTooLarge, nil
 	}

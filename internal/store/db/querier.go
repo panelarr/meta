@@ -91,6 +91,7 @@ type Querier interface {
 	GetClientByKeyHash(ctx context.Context, keyHash []byte) (Client, error)
 	GetDefaultProfileID(ctx context.Context) (pgtype.Text, error)
 	GetDuplicateCandidate(ctx context.Context, id int64) (DuplicateCandidate, error)
+	GetDuplicateRatingFilter(ctx context.Context) (DuplicateRatingFilter, error)
 	// SPDX-License-Identifier: GPL-3.0-or-later
 	//
 	// Set-based variants used by the catalog writer, so a batch of records
@@ -217,6 +218,7 @@ type Querier interface {
 	PruneJobRuns(ctx context.Context, arg PruneJobRunsParams) (int64, error)
 	// Keeps the newest @keep finished runs of a provider and kind.
 	PruneSyncRuns(ctx context.Context, arg PruneSyncRunsParams) (int64, error)
+	PutDuplicateRatingFilter(ctx context.Context, arg PutDuplicateRatingFilterParams) error
 	PutJudgeSettings(ctx context.Context, arg PutJudgeSettingsParams) error
 	PutProfile(ctx context.Context, arg PutProfileParams) error
 	PutSearchSettings(ctx context.Context, arg PutSearchSettingsParams) error

@@ -17,16 +17,25 @@ SELECT count(*) FROM duplicate_candidates
 WHERE ($1::text IS NULL OR status = $1)
   AND score >= $2
   AND (NOT $3::bool OR verdict IS NOT NULL)
+  -- ratings: the content ratings both entries must have; empty: any.
+  AND (cardinality($4::text[]) = 0 OR NOT EXISTS (SELECT 1 FROM entries e
+      WHERE e.id IN (duplicate_candidates.entry_a, duplicate_candidates.entry_b) AND e.content_rating <> ALL($4::text[])))
 `
 
 type CountDuplicateCandidatesParams struct {
 	Status     pgtype.Text
 	MinScore   float64
 	JudgedOnly bool
+	Ratings    []string
 }
 
 func (q *Queries) CountDuplicateCandidates(ctx context.Context, arg CountDuplicateCandidatesParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countDuplicateCandidates, arg.Status, arg.MinScore, arg.JudgedOnly)
+	row := q.db.QueryRow(ctx, countDuplicateCandidates,
+		arg.Status,
+		arg.MinScore,
+		arg.JudgedOnly,
+		arg.Ratings,
+	)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -119,6 +128,22 @@ func (q *Queries) GetDuplicateCandidate(ctx context.Context, id int64) (Duplicat
 	return i, err
 }
 
+const getDuplicateRatingFilter = `-- name: GetDuplicateRatingFilter :one
+SELECT id, max_content_rating, hide_unrated, updated_at FROM duplicate_rating_filter WHERE id = 1
+`
+
+func (q *Queries) GetDuplicateRatingFilter(ctx context.Context) (DuplicateRatingFilter, error) {
+	row := q.db.QueryRow(ctx, getDuplicateRatingFilter)
+	var i DuplicateRatingFilter
+	err := row.Scan(
+		&i.ID,
+		&i.MaxContentRating,
+		&i.HideUnrated,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getJudgeSettings = `-- name: GetJudgeSettings :one
 
 SELECT id, enabled, kind, url, model, api_key_sealed, covers, updated_at FROM judge_settings WHERE id = 1
@@ -146,14 +171,18 @@ SELECT id, entry_a, entry_b, status, score, signals, pair_hash, verdict, run_id,
 WHERE ($1::text IS NULL OR status = $1)
   AND score >= $2
   AND (NOT $3::bool OR verdict IS NOT NULL)
+  -- ratings: the content ratings both entries must have; empty: any.
+  AND (cardinality($4::text[]) = 0 OR NOT EXISTS (SELECT 1 FROM entries e
+      WHERE e.id IN (duplicate_candidates.entry_a, duplicate_candidates.entry_b) AND e.content_rating <> ALL($4::text[])))
 ORDER BY score DESC, id
-LIMIT $5 OFFSET $4
+LIMIT $6 OFFSET $5
 `
 
 type ListDuplicateCandidatesParams struct {
 	Status     pgtype.Text
 	MinScore   float64
 	JudgedOnly bool
+	Ratings    []string
 	Off        int32
 	Lim        int32
 }
@@ -163,6 +192,7 @@ func (q *Queries) ListDuplicateCandidates(ctx context.Context, arg ListDuplicate
 		arg.Status,
 		arg.MinScore,
 		arg.JudgedOnly,
+		arg.Ratings,
 		arg.Off,
 		arg.Lim,
 	)
@@ -212,6 +242,23 @@ FOR UPDATE NOWAIT
 // into them before.
 func (q *Queries) LockDuplicatesOf(ctx context.Context, ids []uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockDuplicatesOf, ids)
+	return err
+}
+
+const putDuplicateRatingFilter = `-- name: PutDuplicateRatingFilter :exec
+INSERT INTO duplicate_rating_filter (id, max_content_rating, hide_unrated, updated_at)
+VALUES (1, $1, $2, now())
+ON CONFLICT (id) DO UPDATE
+SET max_content_rating = EXCLUDED.max_content_rating, hide_unrated = EXCLUDED.hide_unrated, updated_at = now()
+`
+
+type PutDuplicateRatingFilterParams struct {
+	MaxContentRating string
+	HideUnrated      bool
+}
+
+func (q *Queries) PutDuplicateRatingFilter(ctx context.Context, arg PutDuplicateRatingFilterParams) error {
+	_, err := q.db.Exec(ctx, putDuplicateRatingFilter, arg.MaxContentRating, arg.HideUnrated)
 	return err
 }
 

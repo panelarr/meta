@@ -116,8 +116,7 @@ func (s *Service) Run(ctx context.Context, r *jobs.Recorder, opts RunOptions) er
 			r.Set("judge_tokens", jr.Tokens)
 		}
 		jr, err := JudgeOpen(ctx, s.st.Pool, j, JudgeOptions{
-			MinScore: s.cfg.Judge.MinScore, MaxPairs: int(opts.MaxPairs), MaxTokens: opts.MaxTokens, Covers: js.Covers,
-		}, func(done, total int64, jr JudgeReport) {
+			MinScore: s.cfg.Judge.MinScore, MaxPairs: int(opts.MaxPairs), MaxTokens: opts.MaxTokens, Covers: js.Covers}, func(done, total int64, jr JudgeReport) {
 			count(jr)
 			r.Progress(ctx, "judge", done, total, "pairs")
 		}, r.Note)

@@ -92,8 +92,21 @@ type JudgeConfig struct {
 	HTTP    *http.Client
 }
 
-// ErrRefused is returned when a model declines to answer.
+// ErrRefused is returned when a model declines to rate a pair.
 var ErrRefused = errors.New("the model refused to answer")
+
+// RefusedError is ErrRefused with what asking cost: a refused request is
+// charged like any other.
+type RefusedError struct{ Tokens int64 }
+
+func (e *RefusedError) Error() string { return ErrRefused.Error() }
+
+// Unwrap makes errors.Is(err, ErrRefused) true.
+func (e *RefusedError) Unwrap() error { return ErrRefused }
+
+// errUnrated is a 200 answer with no rating in it. It is a failure of the
+// judge, never a rating of 0 %.
+var errUnrated = errors.New("decision model: no rating in the answer to \"same\"")
 
 // NewJudge returns the judge of a configuration.
 func NewJudge(c JudgeConfig) (Judge, error) {
@@ -223,11 +236,11 @@ func (j *openAIJudge) Judge(ctx context.Context, a, b Side) (Verdict, error) {
 	var res struct {
 		Model   string `json:"model"`
 		Answers []struct {
-			Type          string  `json:"type"`
-			Name          string  `json:"name"`
-			Probability   float64 `json:"probability"`
-			Choice        string  `json:"choice"`
-			Confidence    float64 `json:"confidence"`
+			Type          string   `json:"type"`
+			Name          string   `json:"name"`
+			Probability   *float64 `json:"probability"`
+			Choice        string   `json:"choice"`
+			Confidence    float64  `json:"confidence"`
 			Probabilities []struct {
 				Value       string  `json:"value"`
 				Probability float64 `json:"probability"`
@@ -244,12 +257,17 @@ func (j *openAIJudge) Judge(ctx context.Context, a, b Side) (Verdict, error) {
 	if res.Model != "" {
 		v.Model = res.Model
 	}
+	if v.Tokens == 0 {
+		v.Tokens = estimate(text)
+	}
+	rated, refused := false, false
 	for _, ans := range res.Answers {
 		switch {
 		case ans.Type == "refusal":
-			return Verdict{}, fmt.Errorf("%w (%s)", ErrRefused, ans.Name)
-		case ans.Name == "same":
-			v.Same = ans.Probability
+			// Without the relation the rating still stands.
+			refused = refused || ans.Name != "relation"
+		case ans.Name == "same" && ans.Probability != nil:
+			v.Same, rated = *ans.Probability, true
 		case ans.Name == "relation":
 			v.Choice, v.Confidence = ans.Choice, ans.Confidence
 			for _, p := range ans.Probabilities {
@@ -257,10 +275,13 @@ func (j *openAIJudge) Judge(ctx context.Context, a, b Side) (Verdict, error) {
 			}
 		}
 	}
-	if v.Tokens == 0 {
-		v.Tokens = estimate(text)
+	switch {
+	case rated:
+		return v, nil
+	case refused:
+		return Verdict{}, &RefusedError{Tokens: v.Tokens}
 	}
-	return v, nil
+	return Verdict{}, errUnrated
 }
 
 func dataURL(s Side) string {
@@ -350,31 +371,41 @@ func (j *stateJudge) Judge(ctx context.Context, a, b Side) (Verdict, error) {
 	if got.Model != "" {
 		v.Model = got.Model
 	}
-	var same struct {
-		Type        string   `json:"type"`
-		Noul        *float64 `json:"noul"`
-		Probability *float64 `json:"probability"`
-		Value       *float64 `json:"value"`
+	if v.Tokens == 0 {
+		v.Tokens = estimate(text)
 	}
-	if raw, ok := got.Answers["same"]; ok {
-		// A bare number, or an object with noul / probability / value.
-		var n float64
-		if json.Unmarshal(raw, &n) == nil {
-			v.Same = n
-		} else if err := json.Unmarshal(raw, &same); err == nil {
-			if same.Type == "refusal" {
-				return Verdict{}, ErrRefused
-			}
-			for _, p := range []*float64{same.Noul, same.Probability, same.Value} {
-				if p != nil {
-					v.Same = *p
-					break
-				}
-			}
-		}
-	} else {
+	raw, ok := got.Answers["same"]
+	if !ok {
 		return Verdict{}, errors.New("decision model: no answer to \"same\"")
 	}
+	// A bare number, or an object with noul / probability / value.
+	var same, bare *float64
+	if json.Unmarshal(raw, &bare) == nil {
+		same = bare
+	} else {
+		var obj struct {
+			Type        string   `json:"type"`
+			Noul        *float64 `json:"noul"`
+			Probability *float64 `json:"probability"`
+			Value       *float64 `json:"value"`
+		}
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return Verdict{}, errUnrated
+		}
+		if obj.Type == "refusal" {
+			return Verdict{}, &RefusedError{Tokens: v.Tokens}
+		}
+		for _, p := range []*float64{obj.Noul, obj.Probability, obj.Value} {
+			if p != nil {
+				same = p
+				break
+			}
+		}
+	}
+	if same == nil {
+		return Verdict{}, errUnrated
+	}
+	v.Same = *same
 	if raw, ok := got.Answers["relation"]; ok {
 		var rel struct {
 			Choice        string             `json:"choice"`
@@ -387,9 +418,6 @@ func (j *stateJudge) Judge(ctx context.Context, a, b Side) (Verdict, error) {
 				v.Probabilities[k] = p
 			}
 		}
-	}
-	if v.Tokens == 0 {
-		v.Tokens = estimate(text)
 	}
 	return v, nil
 }

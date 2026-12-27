@@ -31,7 +31,7 @@ For contributors: how meta's tables map to the [entry schema](schema.md). The sc
 
 ## Duplicates
 
-`duplicate_candidates` holds pairs of entries (in a fixed order, once each) with their score, signals, status (`open`, `confirmed`, `dismissed`), the decision model's verdict and who decided. `duplicate_verdicts` caches verdicts by the pair's content hash and the model. `judge_settings` holds decision model settings saved in the admin, the key sealed. The function `meta_title_key(norm)` and an index on it give titles' keys ([duplicates](duplicates.md)). A confirmed pair is merged by the same mechanics as a provider merge: records move, the retired entry redirects.
+`duplicate_candidates` holds pairs of entries (in a fixed order, once each) with their score, signals, status (`open`, `confirmed`, `dismissed`), the decision model's verdict and who decided. `duplicate_verdicts` caches verdicts by the pair's content hash and the model, and `duplicate_refusals` the pairs the model declined to rate. `duplicate_rating_filter` holds the [rating filter](duplicates.md#rating-filter). `judge_settings` holds decision model settings saved in the admin, the key sealed. The function `meta_title_key(norm)` and an index on it give titles' keys ([duplicates](duplicates.md)). A confirmed pair is merged by the same mechanics as a provider merge: records move, the retired entry redirects.
 
 ## Search engines
 

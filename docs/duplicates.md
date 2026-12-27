@@ -29,6 +29,17 @@ A pair a curator confirmed or dismissed is never changed by later runs. Open pai
 
 **Duplicates** in the admin lists open pairs side by side: covers, titles, type, year, language, genres and sources, with the score and what it is made of. **Confirm** merges the two into one entry: choose the one that stays; every provider record of the other moves over (even of a provider the first already has), the other is retired, and its ID redirects, so links and lookups keep working. Titles of both records stay on the entry. **Dismiss** keeps them apart for good; **Reopen** takes a dismissal back.
 
+## Rating filter
+
+A server in front of meta can keep pairs above a content rating out of sight. `SetDuplicateRatingFilter` stores the highest rating (`safe`, `suggestive`, `erotic` or `pornographic`; none by default) and whether to leave out entries without a known rating. A pair is left out when **either** of its entries is outside the filter:
+
+- `ListDuplicates` doesn't return it; `total_size` doesn't count it and `filtered_size` does. A request may bring its own `rating_filter`, used instead of the stored one.
+- The duplicates job doesn't send it to the decision model, and merge_duplicates doesn't merge it. Both read the filter again before each pair they send and each group they merge, so a limit lowered during a run counts at once: a request already sent is answered, but a change waits for a merge that is being made, and nothing it leaves out is merged afterwards. The duplicates job still compares and keeps such pairs, so lifting the limit brings them back without a full run. Nothing is deleted.
+
+`GetDuplicate`, **Confirm** and **Dismiss** by a pair's ID are not filtered: the server in front decides who may use them. Merging other pairs can still make a left-out pair moot, as any merge does.
+
+meta holds a copy of a setting that belongs to whoever set it. If meta can't be reached when the setting changes, it keeps the old filter until that server sends it again, and scheduled runs use the old one until then.
+
 ## Decision model (optional)
 
 After each run, a decision model can rate the best open pairs (score at least `duplicates.judge.min_score`, 0.7): the probability that the two are the same work, and whether they are the same work, related works (sequel, spin-off, adaptation) or different. Decision models answer with probabilities, not written reasons. Three APIs are supported:
@@ -41,7 +52,14 @@ After each run, a decision model can rate the best open pairs (score at least `d
 
 It is **off by default**: nothing is sent anywhere until it is turned on, in the configuration (`duplicates.judge`) or under **Duplicates → Decision model** in the admin (with **Test**, which asks about a made-up pair). Each pair sent includes both entries' titles, people, type, status, year, original language and a short description; with `covers`, also their cover images (OpenAI and Clef). The key is stored encrypted and never shown again.
 
-Limits per run: `max_pairs` (200) and `max_tokens` (500,000 input tokens). They come from the configuration, and a run started by hand can set its own with the job's params of the same names, for example to rate a backlog of 5,000 pairs in one run (raise both). Pairs are rated one after the other; a run has no time limit and can be cancelled, and what was rated stays. Requests back off on 429, 503 and 529. When the model fails five times in a row, the run stops rating and says why; the next run goes on with the pairs that have no verdict yet. A model that declines to rate a pair has not failed: the run counts the pair in `judge_refused` (other errors are in `judge_failed`), notes it and goes on. A refused pair has no verdict, so later runs ask about it again, and it takes one of their `max_pairs` places. The run shows how many pairs are done. A verdict is cached by the pair's content and the model, so an unchanged pair is never sent twice; when either entry changes, the pair is rated again.
+Limits per run: `max_pairs` (200) and `max_tokens` (500,000 input tokens). They come from the configuration, and a run started by hand can set its own with the job's params of the same names, for example to rate a backlog of 5,000 pairs in one run (raise both). Pairs are rated one after the other; a run has no time limit and can be cancelled, and what was rated stays. Requests back off on 429, 503 and 529. When the model fails five times in a row, the run stops rating and says why; the next run goes on with the pairs that have no verdict yet. A model that declines to rate a pair has not failed: the run counts the pair in `judge_refused` (other errors are in `judge_failed`), notes it and goes on. A refused pair has no verdict; the refusal is remembered by the pair's content and the model, like a verdict, so later runs neither ask again nor give it one of their `max_pairs` places until an entry or the model changes. To ask again anyway, delete the rows of `duplicate_refusals`. The run shows how many pairs are done. A verdict is cached by the pair's content and the model, so an unchanged pair is never sent twice; when either entry changes, the pair is rated again.
+
+An answer with no rating in it is a failure: nothing is stored, and a later run asks again. Versions before this one stored some of those as "0 % the same". Upgrading forgets every stored 0 % whose relation is not "different" and the next run asks about those pairs again. A wrongly stored 0 % with the relation "different" can't be told from a real one; to have them all asked again, delete them from the database and run the job:
+
+```sql
+DELETE FROM duplicate_verdicts WHERE (verdict->>'same')::float8 = 0;
+UPDATE duplicate_candidates SET verdict = NULL WHERE status = 'open' AND (verdict->>'same')::float8 = 0;
+```
 
 ## Merging rated pairs
 
@@ -69,6 +87,7 @@ Each group is checked again as part of its merge, with its entries, their provid
 | `merged_groups`, `merged` | Groups that became one entry, and entries merged into another (in a dry run: that would be) |
 | `skipped_changed` | Pairs rated high enough whose entries have changed since; the duplicates job rates them again |
 | `skipped_dismissed`, `skipped_rated_lower`, `skipped_related`, `skipped_conflicting_ids`, `skipped_same_provider`, `skipped_too_large` | Groups left for a person, by the first reason found; the run's notes name the first 100 |
+| `skipped_above_limit` | Groups the [rating filter](#rating-filter) came to leave out while the run was under way. Pairs it left out from the start aren't counted |
 | `failed` | Groups that could not be merged |
 
 A real run right after a dry run gives the same counts, unless entries or pairs changed in between or a group fails. Clients that keep their own copies of entries should refresh them after a bulk merge, because the IDs of merged entries now redirect to the entry that stayed.

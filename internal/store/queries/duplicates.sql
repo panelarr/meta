@@ -18,6 +18,9 @@ SELECT * FROM duplicate_candidates
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
   AND score >= @min_score
   AND (NOT @judged_only::bool OR verdict IS NOT NULL)
+  -- ratings: the content ratings both entries must have; empty: any.
+  AND (cardinality(@ratings::text[]) = 0 OR NOT EXISTS (SELECT 1 FROM entries e
+      WHERE e.id IN (duplicate_candidates.entry_a, duplicate_candidates.entry_b) AND e.content_rating <> ALL(@ratings::text[])))
 ORDER BY score DESC, id
 LIMIT @lim OFFSET @off;
 
@@ -25,7 +28,19 @@ LIMIT @lim OFFSET @off;
 SELECT count(*) FROM duplicate_candidates
 WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
   AND score >= @min_score
-  AND (NOT @judged_only::bool OR verdict IS NOT NULL);
+  AND (NOT @judged_only::bool OR verdict IS NOT NULL)
+  -- ratings: the content ratings both entries must have; empty: any.
+  AND (cardinality(@ratings::text[]) = 0 OR NOT EXISTS (SELECT 1 FROM entries e
+      WHERE e.id IN (duplicate_candidates.entry_a, duplicate_candidates.entry_b) AND e.content_rating <> ALL(@ratings::text[])));
+
+-- name: GetDuplicateRatingFilter :one
+SELECT * FROM duplicate_rating_filter WHERE id = 1;
+
+-- name: PutDuplicateRatingFilter :exec
+INSERT INTO duplicate_rating_filter (id, max_content_rating, hide_unrated, updated_at)
+VALUES (1, @max_content_rating, @hide_unrated, now())
+ON CONFLICT (id) DO UPDATE
+SET max_content_rating = EXCLUDED.max_content_rating, hide_unrated = EXCLUDED.hide_unrated, updated_at = now();
 
 -- name: GetDuplicateCandidate :one
 SELECT * FROM duplicate_candidates WHERE id = @id;
